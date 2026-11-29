@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,7 +16,7 @@ android {
         outputs.file(debugKeystoreFile)
         doLast {
             if (!debugKeystoreFile.exists()) {
-                debugKeystoreFile.writeBytes(java.util.Base64.getMimeDecoder().decode(source.readBytes()))
+                debugKeystoreFile.writeBytes(Base64.getMimeDecoder().decode(source.readBytes()))
             }
         }
     }
