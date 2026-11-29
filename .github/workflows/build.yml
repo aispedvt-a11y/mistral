@@ -23,10 +23,8 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Verify debug keystore
-        run: |
-          test -f debug.keystore || { echo "debug.keystore missing"; exit 1; }
-          openssl pkcs12 -info -in debug.keystore -passin pass:android -nokeys -nomacver > /dev/null
+      - name: Verify debug keystore source
+        run: test -f debug.keystore.b64 || { echo "debug.keystore.b64 missing"; exit 1; }
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace

@@ -7,6 +7,22 @@ android {
     namespace = "com.mistral.tacho"
     compileSdk = 34
 
+    val debugKeystoreFile = rootProject.file("debug.keystore")
+
+    tasks.register("prepareDebugKeystore") {
+        val source = rootProject.file("debug.keystore.b64")
+        outputs.file(debugKeystoreFile)
+        doLast {
+            if (!debugKeystoreFile.exists()) {
+                debugKeystoreFile.writeBytes(java.util.Base64.getMimeDecoder().decode(source.readBytes()))
+            }
+        }
+    }
+
+    tasks.named("preBuild") {
+        dependsOn("prepareDebugKeystore")
+    }
+
     defaultConfig {
         applicationId = "com.mistral.tacho"
         minSdk = 26
@@ -17,7 +33,8 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            storeFile = rootProject.file("debug.keystore")
+            storeType = "PKCS12"
+            storeFile = debugKeystoreFile
             storePassword = "android"
             keyAlias = "mistraldebug"
             keyPassword = "android"

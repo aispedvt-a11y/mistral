@@ -8,5 +8,5 @@
 .externalNativeBuild
 .cxx
 *.keystore
-!debug.keystore
 *.jks
+debug.keystore.b64.tmp

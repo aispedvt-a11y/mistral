@@ -20,9 +20,11 @@ Android-застосунок (Kotlin) для роботи зі смарт-тах
 ## Збірка
 
 GitHub Actions (`.github/workflows/build.yml`) на кожен push і вручну
-збирає debug-APK, підписаний ключем із `debug.keystore` (пароль `android`,
-alias `mistraldebug`). Готовий APK — у розділі **Artifacts** сторінки запуску
-збірки (Actions → вибраний запуск → `mistral-tacho-debug-apk`).
+збирає debug-APK, підписаний ключем із `debug.keystore.b64` — PKCS12-сховище,
+яке Gradle розпаковує перед збіркою (пароль `android`, alias `mistraldebug`).
+Ключ однаковий для всіх збірок, тож оновлення APK встановлюються поверх
+попередніх без перевстановлення. Готовий APK — у розділі **Artifacts** сторінки
+запуску збірки (Actions → вибраний запуск → `mistral-tacho-debug-apk`).
 
 Локально: Android Studio або `gradle assembleDebug` (JDK 17, Gradle 8.7,
 Android SDK 34).
