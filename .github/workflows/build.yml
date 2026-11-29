@@ -33,7 +33,8 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK: $APK"
-          unzip -l "$APK" | grep -E "META-INF/.*\.(RSA|EC|DSA)" && echo "APK is signed"
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          $APKSIGNER verify --print-certs "$APK"
 
       - name: Upload signed debug APK
         uses: actions/upload-artifact@v4
