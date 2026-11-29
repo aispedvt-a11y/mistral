@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mistral Tacho</string>
+    <string name="status_idle">Не підключено</string>
+    <string name="btn_scan">Пошук тахографів</string>
+    <string name="btn_connect">Підключити</string>
+    <string name="btn_disconnect">Відключити</string>
+    <string name="btn_read_card">Зчитати картку водія</string>
+    <string name="btn_export">Експорт .ddd</string>
+    <string name="mode">Режим роботи: —</string>
+    <string name="time_left">Залишок часу: —</string>
+    <string name="devices">Знайдені пристрої</string>
+    <string name="log">Журнал</string>
+</resources>
