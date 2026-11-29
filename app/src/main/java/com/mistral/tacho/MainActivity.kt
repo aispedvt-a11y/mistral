@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var link: TachographLink
     private val devices = ArrayList<BluetoothDevice>()
+    private val deviceLabels = ArrayList<String>()
     private lateinit var devicesAdapter: ArrayAdapter<String>
     private var selectedDevice: BluetoothDevice? = null
 
@@ -79,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         disconnectButton = findViewById(R.id.disconnectButton)
         val devicesList = findViewById<ListView>(R.id.devicesList)
 
-        devicesAdapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, devices)
+        devicesAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, deviceLabels)
         devicesList.adapter = devicesAdapter
         devicesList.setOnItemClickListener { _, _, position, _ ->
             selectedDevice = devices.getOrNull(position)
@@ -124,6 +125,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         devices.clear()
+        deviceLabels.clear()
         devicesAdapter.notifyDataSetChanged()
         scanButton.isEnabled = false
         statusText.text = getString(R.string.status_idle)
@@ -131,6 +133,7 @@ class MainActivity : AppCompatActivity() {
             onFound = { device ->
                 runOnUiThread {
                     devices.add(device)
+                    deviceLabels.add("${device.name ?: "(без назви)"} [${device.address}]")
                     devicesAdapter.notifyDataSetChanged()
                 }
             },
