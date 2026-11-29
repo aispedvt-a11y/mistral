@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
         disconnectButton = findViewById(R.id.disconnectButton)
         val devicesList = findViewById<ListView>(R.id.devicesList)
 
-        devicesAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, devices)
+        devicesAdapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, devices)
         devicesList.adapter = devicesAdapter
         devicesList.setOnItemClickListener { _, _, position, _ ->
             selectedDevice = devices.getOrNull(position)

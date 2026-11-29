@@ -265,7 +265,7 @@ class TachographLink(context: Context) {
         rxBuffer.reset()
         writeChunks(withLengthPrefix(payload))
         val response = withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<ByteArray> { cont ->
                 pendingRx.set(cont)
                 cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
             }
