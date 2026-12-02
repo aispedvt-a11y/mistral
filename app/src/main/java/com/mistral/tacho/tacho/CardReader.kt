@@ -27,21 +27,53 @@ class CardReader(private val link: TachographLink) {
             throw IllegalStateException("StartCommunication: параметри не C1 EA 8F")
         }
 
+        // Запит 0x10 81 несе біт SPRMIB (0x80) = «не надсилати позитивну відповідь» (ISO 14229).
+        // Частина прошивок (зокрема DTCO-KN 7631K) сумлінно мовчить, хоча сесію встановлює.
+        // Тому таймаут тут — не фатальна помилка: справжній стан сесії перевіримо RequestUpload.
         onProgress("Крок 2/6: діагностична сесія…")
-        val session = requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
-        if (!(session.data.size >= 2 &&
-                (session.data[0].toInt() and 0xFF) == 0x50 &&
-                (session.data[1].toInt() and 0xFF) == 0x81)
-        ) {
-            throw IllegalStateException("StartDiagnosticSession: параметр не 81")
+        var sessionConfirmed = true
+        try {
+            val session = requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
+            if (!(session.data.size >= 2 &&
+                    (session.data[0].toInt() and 0xFF) == 0x50 &&
+                    (session.data[1].toInt() and 0xFF) == 0x81)
+            ) {
+                throw IllegalStateException("StartDiagnosticSession: параметр не 81")
+            }
+        } catch (e: IllegalStateException) {
+            if (e.message != "StartDiagnosticSession: TIMEOUT") throw e
+            sessionConfirmed = false
+            onProgress("Підтвердження сесії не надійшло (придушена відповідь) — перевіряємо сесію запитом на завантаження…")
         }
 
         onProgress("Крок 3/6: запит на завантаження…")
-        val upload = requirePositive("RequestUpload", link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35), 0x35)
-        if (!(upload.data.size >= 3 &&
-                (upload.data[0].toInt() and 0xFF) == 0x75 &&
-                (upload.data[1].toInt() and 0xFF) == 0x00 &&
-                (upload.data[2].toInt() and 0xFF) == 0xFF)
+        var upload = link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35)
+        if (upload == null && !sessionConfirmed) {
+            // Сесія, схоже, не активна: повторюємо StartDiagnosticSession і пробуємо ще раз.
+            onProgress("Повтор: діагностична сесія…")
+            val session2 = try {
+                requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
+            } catch (e: IllegalStateException) {
+                throw IllegalStateException(
+                    "Діагностична сесія не встановлюється (${e.message}). «Аварія 12» на тахографі = «збій під час завантаження». " +
+                        "Перевірте: рівно ОДНА картка водія в слоті 1 (дві картки = передача не відбувається), запалювання увімкнене.",
+                    e
+                )
+            }
+            if (!(session2.data.size >= 2 &&
+                    (session2.data[0].toInt() and 0xFF) == 0x50 &&
+                    (session2.data[1].toInt() and 0xFF) == 0x81)
+            ) {
+                throw IllegalStateException("StartDiagnosticSession: параметр не 81")
+            }
+            onProgress("Повтор: запит на завантаження…")
+            upload = link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35)
+        }
+        val uploadResult = requirePositive("RequestUpload", upload, 0x35)
+        if (!(uploadResult.data.size >= 3 &&
+                (uploadResult.data[0].toInt() and 0xFF) == 0x75 &&
+                (uploadResult.data[1].toInt() and 0xFF) == 0x00 &&
+                (uploadResult.data[2].toInt() and 0xFF) == 0xFF)
         ) {
             throw IllegalStateException("RequestUpload: параметри не 75 00 FF")
         }

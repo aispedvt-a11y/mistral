@@ -525,6 +525,8 @@ class TachographLink(context: Context) {
                 if (response == null) return null
                 val classified = com.mistral.tacho.tacho.Ddp.classify(response, requestSid, trep)
                 if (!classified.valid) throw IllegalStateException("DDP invalid: ${classified.reason}")
+                // NRC 0x78 = responsePending: чекаємо далі, не повертаємо негатив (як в еталоні).
+                if (classified.responsePending) continue
                 if (!classified.matches) continue
                 return classified
             }
