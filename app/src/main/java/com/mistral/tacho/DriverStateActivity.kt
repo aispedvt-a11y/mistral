@@ -49,9 +49,17 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var extendedText: TextView
     private lateinit var reducedRestText: TextView
     private lateinit var restNowText: TextView
+    private lateinit var optionsText: TextView
+    private lateinit var tasksStatusText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
+
+    /** Останній LIVE-стан — для панелі варіантів. */
+    private var lastLive: LiveReader.LiveState? = null
+
+    /** Час останнього успішного оновлення LIVE-даних. */
+    private var lastRefreshTime: String? = null
 
     private val logBuilder = StringBuilder()
 
@@ -137,6 +145,8 @@ class DriverStateActivity : AppCompatActivity() {
         extendedText = findViewById(R.id.dsExtendedText)
         reducedRestText = findViewById(R.id.dsReducedRestText)
         restNowText = findViewById(R.id.dsRestNowText)
+        optionsText = findViewById(R.id.dsOptionsText)
+        tasksStatusText = findViewById(R.id.dsTasksStatusText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -162,6 +172,11 @@ class DriverStateActivity : AppCompatActivity() {
         if (deviceAddress == null) {
             statusText.text = "Немає пристрою"
             logLine("Тахограф не вибраний: запустіть пошук і виберіть пристрій на головному екрані")
+            try {
+                renderCard()
+            } catch (_: Exception) {
+            }
+            renderDecisionPanel()
         } else {
             refresh()
         }
@@ -206,6 +221,13 @@ class DriverStateActivity : AppCompatActivity() {
                 statusText.text = "ПОМИЛКА ЗВ'ЯЗКУ"
                 statusText.setTextColor(colorOf(R.color.ds_red))
                 logLine("Помилка: ${e.message}")
+                // Чесно показуємо: даних немає, а не застиглий старий стан.
+                lastSpeedKmh = null
+                lastLive = null
+                try {
+                    renderDecisionPanel()
+                } catch (_: Exception) {
+                }
             } finally {
                 try {
                     link.disconnectQuietly()
@@ -226,6 +248,8 @@ class DriverStateActivity : AppCompatActivity() {
     private fun render(live: LiveReader.LiveState, speedKmh: Double?) {
         val now = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         lastSpeedKmh = speedKmh
+        lastLive = live
+        lastRefreshTime = now
 
         // --- Статус зараз: тільки з швидкості (режим F903 цей тахограф не віддає) ---
         val kmh = speedKmh ?: 0.0
@@ -330,6 +354,7 @@ class DriverStateActivity : AppCompatActivity() {
             reducedRestText.text = ""
             restNowText.text = ""
             daysList.text = ""
+            renderDecisionPanel()
             return
         }
         cardName.setTextColor(colorOf(R.color.ds_text))
@@ -352,6 +377,7 @@ class DriverStateActivity : AppCompatActivity() {
             strip.timeline = null
             strip.invalidate()
             daysList.text = "Записів активності в картці не знайдено"
+            renderDecisionPanel()
             return
         }
         dailyDriving.text = String.format(
@@ -374,7 +400,145 @@ class DriverStateActivity : AppCompatActivity() {
         strip.timeline = daily.timeline
         strip.invalidate()
         daysList.text = buildDaysList(info)
+        renderDecisionPanel()
     }
+
+    private fun hm(min: Int): String = String.format("%d год %02d хв", min / 60, min % 60)
+
+    private fun todayKey(): Int {
+        val c = java.util.Calendar.getInstance()
+        return c.get(java.util.Calendar.YEAR) * 10000 +
+            (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    /**
+     * Панель «ВАРІАНТИ ЗАРАЗ»: чесний розрахунок сценаріїв з того, що реально відомо.
+     * Нічого не придумуємо: немає даних — пишемо, чого саме не вистачає і як це отримати.
+     */
+    private fun renderDecisionPanel() {
+        val live = lastLive
+        val speed = lastSpeedKmh
+        val info = CardStore.info
+        val dailies = info?.dailyActivities ?: emptyList()
+        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
+        val stats = if (dailies.isNotEmpty()) CardAnalytics.analyze(dailies) else null
+        val dataCurrent = latest != null &&
+            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
+        val latestDate = latest?.let { String.format("%02d.%02d.%04d", it.day, it.month, it.year) } ?: "—"
+
+        val opt = StringBuilder()
+
+        when {
+            speed == null -> {
+                opt.append("СТАН: НЕВИДОМИЙ — тахограф не відповів на запит швидкості (F902).\n\n")
+                opt.append("• Натисніть «Оновити»: перший запит після підключення іноді втрачається.\n")
+                opt.append("• Умови: Bluetooth увімкнено, тахограф у зоні досяжності.")
+            }
+            speed > 0.5 -> {
+                opt.append(String.format("СТАН: ЇДЕТЕ (%.0f км/год)\n\n", speed))
+                val cont = live?.continuousMinutes
+                if (cont != null) {
+                    val left = CONTINUOUS_LIMIT_MIN - cont
+                    opt.append("• До обов'язкової перерви 45 хв: ")
+                    opt.append(if (left <= 0) "ЛІМІТ 4:30 ВИЧЕРПАНО — зупинка" else "лишилось ${hm(left)}")
+                    opt.append("  (безперервне водіння ${hm(cont)})\n")
+                    opt.append("  Перерва: 45 хв поспіль, або 15 + 30 хв.\n")
+                } else {
+                    opt.append("• До перерви 45 хв: НЕВИДОМО — F923 не відповів. Натисніть «Оновити».\n")
+                }
+                if (dataCurrent && latest != null) {
+                    val dayLeft = DAILY_LIMIT_MIN - latest.drivingMinutes
+                    opt.append("• Денне водіння 9:00: ")
+                    opt.append(if (dayLeft <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(dayLeft)}")
+                    opt.append("  (сьогодні водіння ${hm(latest.drivingMinutes)})\n")
+                    if (stats != null) {
+                        if (stats.extendedDaysUsed < EXTENDED_DAYS_MAX) {
+                            val ext = 600 - latest.drivingMinutes
+                            opt.append("  Варіант 10:00 (подовжений день): лишилось ${hm(ext)} — використано ")
+                            opt.append("${stats.extendedDaysUsed}/2 цього тижня\n")
+                        } else {
+                            opt.append("  Подовжені дні 10:00: використано 2/2 — недоступні.\n")
+                        }
+                        val wl = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
+                        opt.append("• Тиждень 56:00: ")
+                        opt.append(if (wl <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(wl)}")
+                        opt.append("\n• Два тижні 90:00: ")
+                        val tw = TWO_WEEK_LIMIT_MIN - stats.twoWeekMin
+                        opt.append(if (tw <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(tw)}")
+                        opt.append("\n")
+                    }
+                } else {
+                    opt.append("• Денний/тижневий ліміт: НЕВІДОМІ — дані картки станом на ")
+                    opt.append(latestDate).append(", не за сьогодні.\n")
+                    opt.append("  Що потрібно: імпортувати свіжий .ddd або зчитати картку з тахографа.\n")
+                }
+            }
+            else -> {
+                opt.append("СТАН: СТОЇТЕ (пауза)\n\n")
+                val rest = stats?.restElapsedMin
+                if (rest != null && dataCurrent) {
+                    opt.append("• Пауза триває: ${hm(rest)}\n")
+                    opt.append(if (rest >= 15) "  ✓ 15 хв виконано (коротка перерва)\n"
+                               else "  – до 15 хв (коротка, схема 15+30): ${15 - rest} хв\n")
+                    opt.append(if (rest >= 45) "  ✓ 45 хв виконано — рахунок 4:30 обнулено\n"
+                               else "  – до 45 хв (повна перерва): ${45 - rest} хв\n")
+                    val r9 = REDUCED_REST_MIN - rest
+                    val r11 = FULL_REST_MIN - rest
+                    opt.append("  – до скороченого добового 9:00: ")
+                    opt.append(if (r9 <= 0) "ВИКОНАНО ✓" else hm(r9))
+                    opt.append("\n  – до повного добового 11:00: ")
+                    opt.append(if (r11 <= 0) "ВИКОНАНО ✓" else hm(r11))
+                    opt.append("\n")
+                    if (stats != null && stats.reducedRestsUsed >= REDUCED_RESTS_MAX && r9 > 0) {
+                        opt.append("  УВАГА: скорочені відпочинки вичерпано (3/3) — до 11:00.\n")
+                    }
+                } else {
+                    opt.append("• Тривалість паузи: НЕВИДОМА.\n")
+                    opt.append("  Причина: F925 цей тахограф не віддає, а дані картки станом на ")
+                    opt.append(latestDate).append(", не за сьогодні.\n")
+                    opt.append("  Що потрібно: свіже .ddd (імпорт або зчитування) — тоді паузу рахуємо по таймлайну.\n")
+                }
+                if (dataCurrent && latest != null) {
+                    if (latest.drivingMinutes > 0) {
+                        val dayLeft = DAILY_LIMIT_MIN - latest.drivingMinutes
+                        opt.append("• Водіння сьогодні: ${hm(latest.drivingMinutes)} — після паузи лишилось ")
+                        opt.append(if (dayLeft <= 0) "НІЧОГО (ліміт вичерпано)" else hm(dayLeft))
+                        opt.append("\n")
+                    }
+                    if (stats != null) {
+                        val wl = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
+                        opt.append("• Тиждень 56:00: ")
+                        opt.append(if (wl <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(wl)}")
+                        opt.append("\n")
+                    }
+                }
+            }
+        }
+        optionsText.text = opt.toString().trimEnd()
+
+        // --- СТАТУС ЗАДАЧ: поточний стан і дані картки — окремі задачі з умовами ---
+        val t = StringBuilder()
+        t.append("1. ПОТОЧНИЙ СТАН (LIVE-канал)\n")
+        t.append(mark(speed != null, " підключення + швидкість F902"))
+        if (speed != null) t.append(" (оздово ${lastRefreshTime ?: "—"})\n") else t.append("\n")
+        t.append(mark(live?.continuousMinutes != null, " безперервне водіння F923"))
+        t.append("\n")
+        t.append("✗ F903/F925/F99A/F99B — цей DTCO їх не віддає (перевірено)\n")
+        t.append("Умови: авто нерухоме, Bluetooth увімкнено. Кнопка «Оновити».\n\n")
+        t.append("2. ДАНІ КАРТКИ (.ddd)\n")
+        if (info != null && info.fileCount > 0) {
+            t.append("✓ дані є: ${info.fullName ?: "без імені"}, добових записів ${info.dailyActivities.size}\n")
+            t.append(if (dataCurrent) "✓ дані за сьогодні — аналітика точна\n"
+                     else "⚠ дані станом на $latestDate — для точних лімітів потрібні свіжі\n")
+            t.append("Джерело: імпорт файлу або зчитування з тахографа (карта в слоті, авто нерухоме).")
+        } else {
+            t.append("✗ даних немає\n")
+            t.append("Варіанти: «Імпорт .ddd з файлу» без тахографа, або «Зчитати картку» на головному екрані (карта в слоті, авто нерухоме, автентифікація).")
+        }
+        tasksStatusText.text = t.toString()
+    }
+
+    private fun mark(ok: Boolean, label: String): String = if (ok) "✓$label" else "✗$label"
 
     /** Видимий список останніх 7 днів: дата, водіння, відпочинок, пробіг. */
     private fun buildDaysList(info: CardParser.CardInfo): String {

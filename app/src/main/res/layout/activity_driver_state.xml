@@ -80,6 +80,54 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Варіанти: розрахунок сценаріїв з того, що реально відомо -->
+        <LinearLayout
+            android:id="@+id/dsOptionsCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ВАРІАНТИ ЗАРАЗ (РОЗРАХУНОК)"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsOptionsText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Оновіть підключення до тахографа або імпортуйте .ddd — тут з'явиться розрахунок."
+                android:textColor="@color/ds_text"
+                android:textSize="15sp"
+                android:lineSpacingExtra="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="СТАТУС ЗАДАЧ ТА УМОВИ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsTasksStatusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="13sp"
+                android:lineSpacingExtra="3dp" />
+        </LinearLayout>
+
         <!-- Головний розрахунок: залишок до 45-хв перерви -->
         <LinearLayout
             android:id="@+id/dsBreakCard"
