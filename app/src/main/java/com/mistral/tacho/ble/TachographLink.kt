@@ -225,12 +225,10 @@ class TachographLink(context: Context) {
                 failConnect("Помилка виявлення сервісів: $status")
                 return
             }
-            for (service in g.services) {
-                log("Сервіс: ${service.uuid}")
-            }
+            dumpGatt(g)
             val pair = pickCharacteristics(g)
             if (pair == null) {
-                failConnect("Сервіс Додатку 11 не знайдено: немає пари write/notify характеристик")
+                failConnect("Канал обміну не знайдено: немає пари write/notify|indicate характеристик")
                 return
             }
             writeChar = pair.first
@@ -282,17 +280,54 @@ class TachographLink(context: Context) {
         }
     }
 
-    private fun pickCharacteristics(g: BluetoothGatt): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
+    private fun dumpGatt(g: BluetoothGatt) {
         for (service in g.services) {
-            val w = service.characteristics.firstOrNull {
-                it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 ||
-                    it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+            log("Сервіс: ${service.uuid} (характеристик: ${service.characteristics.size})")
+            for (c in service.characteristics) {
+                val props = buildString {
+                    if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append("write ")
+                    if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) append("writeNR ")
+                    if (c.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) append("read ")
+                    if (c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) append("notify ")
+                    if (c.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) append("indicate ")
+                }.trim()
+                log("  • ${c.uuid} [$props]")
+                for (d in c.descriptors) {
+                    log("      desc: ${d.uuid}")
+                }
             }
-            val n = service.characteristics.firstOrNull {
-                it.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
-            }
+        }
+    }
+
+    private fun pickCharacteristics(g: BluetoothGatt): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
+        val generic = setOf(
+            UUID.fromString("00001800-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("00001801-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        )
+        fun isTx(c: BluetoothGattCharacteristic) =
+            c.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
+                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+        fun isRx(c: BluetoothGattCharacteristic) =
+            c.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or
+                BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+
+        val customServices = g.services.filter { it.uuid !in generic }
+        // 1) пара в одному кастомному сервісі
+        for (service in customServices) {
+            val w = service.characteristics.firstOrNull(::isTx)
+            val n = service.characteristics.firstOrNull(::isRx)
             if (w != null && n != null) return w to n
         }
+        // 2) пара через різні кастомні сервіси
+        val w = customServices.flatMap { it.characteristics }.firstOrNull(::isTx)
+        val n = customServices.flatMap { it.characteristics }.firstOrNull(::isRx)
+        if (w != null && n != null) return w to n
+        // 3) останній шанс — будь-які сервіси
+        val wAny = g.services.flatMap { it.characteristics }.firstOrNull(::isTx)
+        val nAny = g.services.flatMap { it.characteristics }.firstOrNull(::isRx)
+        if (wAny != null && nAny != null) return wAny to nAny
         return null
     }
 
@@ -300,10 +335,18 @@ class TachographLink(context: Context) {
         val n = notifyChar ?: throw IllegalStateException("notify-характеристика не знайдена")
         g.setCharacteristicNotification(n, true)
         val cccd = n.getDescriptor(UUID_CCCD) ?: throw IllegalStateException("CCCD не знайдено")
+        val useIndication = n.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0 &&
+            n.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0
         suspendCancellableCoroutine { cont ->
             descriptorContinuation.set(cont)
             @Suppress("DEPRECATION")
-            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            cccd.value = if (useIndication) {
+                log("Канал: indications (CCCD=0002)")
+                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            } else {
+                log("Канал: notifications (CCCD=0001)")
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            }
             @Suppress("DEPRECATION")
             val ok = g.writeDescriptor(cccd)
             if (!ok && cont.isActive) {
