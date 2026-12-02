@@ -13,6 +13,13 @@ class CardReader(private val link: TachographLink) {
     companion object {
         private const val FIRST_PACKET_TIMEOUT_MS = 90_000L
 
+    /**
+     * Очікування наступного підкадра під час передачі. DTCO під час читання картки
+     * паузами анімує дисплей і готує наступний блок — пауза може перевищувати хвилину,
+     * тому між підкадрами чекаємо довше + ретранслюємо останній ACK за DDP_027.
+     */
+    private const val SUBMESSAGE_IDLE_TIMEOUT_MS = 45_000L
+
         /** P2 max за регламентом (Додаток 7): стільки VU має відповісти на запит. */
         private const val P2_TIMEOUT_MS = 5_000L
 
@@ -114,6 +121,8 @@ class CardReader(private val link: TachographLink) {
         // саме цей запит запускає передачу даних картки (позитивна відповідь SID 76).
         onProgress("Запит передачі даних картки (TREP 06, слот 1)…")
         link.sendApp(Ddp.CARD_SLOT_1)
+        var lastAck: ByteArray? = null
+        var ackTransmissions = 1
         while (true) {
             val message = if (firstPacket) {
                 val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
@@ -121,9 +130,22 @@ class CardReader(private val link: TachographLink) {
                 firstPacket = false
                 m
             } else {
-                link.awaitMessage()
+                val m = link.awaitMessage(SUBMESSAGE_IDLE_TIMEOUT_MS)
+                if (m == null) {
+                    // VU замовк під час передачі (DDP_027): повторюємо останній ACK,
+                    // щоб він дошлав втрачений підкадр або продовжив передачу.
+                    val ack = lastAck
+                    if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
+                        ackTransmissions++
+                        onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
+                        link.sendApp(ack)
+                        continue
+                    }
+                    throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с)")
+                }
+                m
             }
-            val result = assembler.push(message ?: throw IllegalStateException("Передача картки: TIMEOUT"))
+            val result = assembler.push(message)
             when (result) {
                 is Ddp.CardAssembler.PushResult.Ignored -> {}
                 is Ddp.CardAssembler.PushResult.Pending -> {}
@@ -133,6 +155,8 @@ class CardReader(private val link: TachographLink) {
                         onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
                         lastProgress = result.submessages
                     }
+                    lastAck = result.nextAck
+                    ackTransmissions = 1
                     link.sendApp(result.nextAck)
                 }
                 is Ddp.CardAssembler.PushResult.Complete -> {
