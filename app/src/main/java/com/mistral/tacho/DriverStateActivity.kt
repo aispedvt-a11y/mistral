@@ -44,6 +44,47 @@ class DriverStateActivity : AppCompatActivity() {
 
     private val logBuilder = StringBuilder()
 
+    /** Імпорт .ddd з файлу (SAF) — перевірка аналітики на реальних файлах. */
+    private val importLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) importDdd(uri)
+    }
+
+    private fun importDdd(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            try {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Не вдалося відкрити файл")
+                }
+                logLine("Імпорт .ddd: ${bytes.size} Б")
+                val info = CardParser.parse(bytes)
+                CardStore.info = info
+                logLine("EF-файлів: ${info.fileCount}, добових записів: ${info.dailyActivities.size}")
+                info.fullName?.let { logLine("Водій: $it") }
+                info.licenceAuthority?.takeIf { it.isNotBlank() }?.let { logLine("Орган видачі: $it") }
+                info.dailyActivities.take(5).forEach { d ->
+                    logLine(
+                        String.format(
+                            "День %02d.%02d.%04d: водіння %d хв, робота %d хв, доступний %d хв, відпочинок %d хв",
+                            d.day, d.month, d.year, d.drivingMinutes, d.workMinutes,
+                            d.availableMinutes, d.restMinutes
+                        )
+                    )
+                }
+                statusText.text = "Картка з файлу"
+                statusText.setTextColor(colorOf(R.color.ds_blue))
+                updatedAtText.text = "Імпорт: ${bytes.size} Б"
+                renderCard()
+            } catch (e: Exception) {
+                logLine("Помилка імпорту: ${e.message}")
+                statusText.text = "Помилка імпорту"
+                statusText.setTextColor(colorOf(R.color.ds_red))
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +109,9 @@ class DriverStateActivity : AppCompatActivity() {
         refreshButton = findViewById(R.id.refreshButton)
 
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
+        findViewById<Button>(R.id.importButton).setOnClickListener {
+            importLauncher.launch(arrayOf("*/*"))
+        }
         refreshButton.setOnClickListener { refresh() }
 
         if (deviceAddress == null) {

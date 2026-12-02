@@ -173,6 +173,13 @@
                 android:textColor="@color/ds_text_dim"
                 android:textSize="13sp" />
 
+            <Button
+                android:id="@+id/importButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Імпорт .ddd з файлу (перевірка аналітики)" />
+
             <TextView
                 android:id="@+id/dsDailyDrivingText"
                 android:layout_width="match_parent"
