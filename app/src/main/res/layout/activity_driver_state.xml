@@ -253,7 +253,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Імпорт .ddd з файлу (перевірка аналітики)" />
+                android:text="Імпорт .ddd з файлу" />
 
             <TextView
                 android:id="@+id/dsDailyDrivingText"
@@ -297,6 +297,16 @@
                 android:text="00    06      12      18    24 год"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/dsDaysListText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="13sp"
+                android:lineSpacingExtra="3dp" />
         </LinearLayout>
 
         <!-- Чесний блок: чого тахограф не віддає -->

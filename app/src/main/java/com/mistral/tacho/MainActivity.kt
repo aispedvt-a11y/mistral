@@ -15,6 +15,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -56,6 +57,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exportButton: Button
     private lateinit var disconnectButton: Button
     private lateinit var driverStateButton: Button
+    private lateinit var mainImportButton: Button
+
+    /** Вибір .ddd-файлу з пам'яті телефону — працює без з'єднання з тахографом. */
+    private val importLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importDddFile(uri)
+        }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -122,14 +130,16 @@ class MainActivity : AppCompatActivity() {
             updateUiState()
         }
         driverStateButton.setOnClickListener {
-            val device = selectedDevice
-            if (device == null) {
-                appendLog("Спочатку виберіть тахограф у списку")
-                return@setOnClickListener
-            }
+            val addr = selectedDevice?.address
+                ?: getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_LAST_DEVICE, null)
             val intent = android.content.Intent(this, DriverStateActivity::class.java)
-                .putExtra(DriverStateActivity.EXTRA_DEVICE_ADDRESS, device.address)
+            addr?.let { intent.putExtra(DriverStateActivity.EXTRA_DEVICE_ADDRESS, it) }
             startActivity(intent)
+        }
+
+        mainImportButton = findViewById(R.id.mainImportButton)
+        mainImportButton.setOnClickListener {
+            importLauncher.launch(arrayOf("*/*"))
         }
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -143,6 +153,53 @@ class MainActivity : AppCompatActivity() {
 
         requestPermissionsIfNeeded()
         appendLog("Mistral Tacho готовий. Виберіть тахограф у списку після пошуку.")
+    }
+
+    /** Імпорт .ddd з файлу: парсинг, збереження в CardStore, видимий результат, авто-перехід до аналітики. */
+    private fun importDddFile(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (e: Exception) {
+                    appendLog("Імпорт: не вдалося прочитати файл: ${e.message}")
+                    null
+                }
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                statusText.text = "Файл порожній або недоступний"
+                return@launch
+            }
+            val info = CardParser.parse(bytes)
+            if (info.fileCount == 0) {
+                statusText.text = "Файл не схожий на .ddd"
+                appendLog("Імпорт: файл не розпізнано (${bytes.size} Байт)")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Файл не схожий на .ddd")
+                    .setMessage(
+                        "Розмір: ${bytes.size} Байт\nПерші байти:\n" +
+                            bytes.take(32).joinToString(" ") { "%02X".format(it) }
+                    )
+                    .setPositiveButton("Зрозуміло", null)
+                    .show()
+                return@launch
+            }
+            CardStore.info = info
+            withContext(Dispatchers.IO) { CardStore.save(applicationContext, bytes) }
+            val last = CardParser.latestDaily(info.dailyActivities)
+            appendLog(
+                "Картку імпортовано: ${info.fullName ?: "без імені"}, EF-файлів ${info.fileCount}, " +
+                    "добових записів ${info.dailyActivities.size}" +
+                    (last?.let { ", останній день ${String.format("%02d.%02d.%04d", it.day, it.month, it.year)}" } ?: "")
+            )
+            statusText.text = "Картку імпортовано: ${info.fullName ?: "дані отримано"}"
+            // Одразу показуємо повну аналітику — користувач не має нічого додумувати.
+            val addr = selectedDevice?.address
+                ?: getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_LAST_DEVICE, null)
+            val intent = android.content.Intent(this@MainActivity, DriverStateActivity::class.java)
+            addr?.let { intent.putExtra(DriverStateActivity.EXTRA_DEVICE_ADDRESS, it) }
+            startActivity(intent)
+        }
     }
 
     private fun requestPermissionsIfNeeded() {

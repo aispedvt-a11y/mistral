@@ -103,6 +103,13 @@
             android:text="@string/btn_disconnect" />
 
         <Button
+            android:id="@+id/mainImportButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Імпорт .ddd з файлу (без тахографа)" />
+
+        <Button
             android:id="@+id/driverStateButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

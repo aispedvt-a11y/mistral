@@ -312,6 +312,7 @@ class DriverStateActivity : AppCompatActivity() {
         val dailyLeft = findViewById<TextView>(R.id.dsDailyLeftText)
         val dayLabel = findViewById<TextView>(R.id.dsDayLabelText)
         val strip = findViewById<ActivityStripView>(R.id.dsActivityStrip)
+        val daysList = findViewById<TextView>(R.id.dsDaysListText)
 
         val info = CardStore.info
         if (info == null) {
@@ -328,6 +329,7 @@ class DriverStateActivity : AppCompatActivity() {
             extendedText.text = ""
             reducedRestText.text = ""
             restNowText.text = ""
+            daysList.text = ""
             return
         }
         cardName.setTextColor(colorOf(R.color.ds_text))
@@ -345,10 +347,11 @@ class DriverStateActivity : AppCompatActivity() {
         val daily = CardParser.latestDaily(info.dailyActivities)
         if (daily == null) {
             dailyDriving.text = ""
-            dailyLeft.text = "Записів активності в картці не знайдено"
+            dailyLeft.text = ""
             dayLabel.text = ""
             strip.timeline = null
             strip.invalidate()
+            daysList.text = "Записів активності в картці не знайдено"
             return
         }
         dailyDriving.text = String.format(
@@ -370,6 +373,28 @@ class DriverStateActivity : AppCompatActivity() {
         dayLabel.text = String.format("Хронологія %02d.%02d.%04d", daily.day, daily.month, daily.year)
         strip.timeline = daily.timeline
         strip.invalidate()
+        daysList.text = buildDaysList(info)
+    }
+
+    /** Видимий список останніх 7 днів: дата, водіння, відпочинок, пробіг. */
+    private fun buildDaysList(info: CardParser.CardInfo): String {
+        val dailies = info.dailyActivities
+        if (dailies.isEmpty()) return "Записів активності не знайдено"
+        val sb = StringBuilder("ОСТАННІ ДНІ (З КАРТКИ)\n")
+        dailies.sortedByDescending { it.year * 10000 + it.month * 100 + it.day }
+            .take(7)
+            .forEach { d ->
+                sb.append(
+                    String.format(
+                        "%02d.%02d.%04d: водіння %d:%02d, відпочинок %d:%02d%s\n",
+                        d.day, d.month, d.year,
+                        d.drivingMinutes / 60, d.drivingMinutes % 60,
+                        d.restMinutes / 60, d.restMinutes % 60,
+                        if (d.distanceKm > 0) ", пробіг ${d.distanceKm} км" else ""
+                    )
+                )
+            }
+        return sb.toString().trimEnd()
     }
 
     /** Якщо дані картки не за сьогодні — позначаємо, на яку дату вони актуальні. */
