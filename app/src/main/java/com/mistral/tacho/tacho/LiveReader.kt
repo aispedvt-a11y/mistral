@@ -11,6 +11,9 @@ import kotlinx.coroutines.delay
  */
 class LiveReader(private val link: TachographLink) {
 
+    /** DID, які цей тахограф мовчки ігнорує — пам'ять лише на одну LIVE-сесію. */
+    private val silentDids = HashSet<Int>()
+
     data class LiveState(
         val activity: String?,
         val continuousMinutes: Int?,
@@ -77,6 +80,8 @@ class LiveReader(private val link: TachographLink) {
         // а кожен такий запит спалює один невідновний server-кредит, тому:
         // - DID з набору silentDids не запитуємо взагалі;
         // - після першого DID без відповіді пропускаємо всі наступні.
+        // Пам'ять silentDids — лише на одну сесію (поле екземпляра): процесний набір
+        // після одного випадкового таймауту назавжди чорнив всі DIDs.
         var activity: String? = null
         var continuous: Int? = null
         var breakMinutes: Int? = null
@@ -118,7 +123,5 @@ class LiveReader(private val link: TachographLink) {
     companion object {
         private const val SETTLE_AFTER_TESTER_PRESENT_MS = 1_000L
 
-        /** DID, які цей тахограф мовчки ігнорує (запам'ятовуються на час роботи процесу). */
-        private val silentDids = HashSet<Int>()
     }
 }

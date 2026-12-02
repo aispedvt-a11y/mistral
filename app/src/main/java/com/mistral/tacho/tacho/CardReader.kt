@@ -219,7 +219,11 @@ class CardReader(private val link: TachographLink) {
     }
 
     private fun requirePositive(label: String, result: Ddp.Classified?, requestSid: Int): Ddp.Classified {
-        if (result == null) throw IllegalStateException("$label: TIMEOUT")
+        if (result == null) throw IllegalStateException(
+            if (label == "RequestUpload") "$label: TIMEOUT — тахограф не відповідає на запит передавання. "
+                + "Скоріш за все після обірваної передачі ВУ заблокувано завантаження — "
+                + "ВИМКНІТЬ І УВІМНІТЬ ЖИВЛЕННЯ ТАХОГРАФА (скидає стан «аварія трансмісії») і повторіть"
+            else "$label: TIMEOUT")
         if (result.negative) {
             throw IllegalStateException(
                 "$label: NRC 0x" + (result.nrc ?: 0).toString(16).padStart(2, '0').uppercase()
