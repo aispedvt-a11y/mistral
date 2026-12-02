@@ -456,20 +456,41 @@ class TachographLink(context: Context) {
     ): com.mistral.tacho.tacho.Ddp.Classified? {
         messageHandler?.let { throw IllegalStateException("Паралельний DDP-запит не дозволено") }
         val deadline = System.currentTimeMillis() + deadlineMs
-        while (true) {
-            if (System.currentTimeMillis() > deadline) throw IllegalStateException("COMMAND_DEADLINE_TIMEOUT")
-            if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
-            val response = withTimeoutOrNull(timeoutMs) {
-                suspendCancellableCoroutine<ByteArray> { cont ->
-                    pendingRx.set(cont)
-                    cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
-                }
+        // Надсилаємо команду у фоновому режимі одночасно з очікуванням відповіді:
+        // індикація може прийти раніше, ніж завершиться GATT-запис.
+        val sendResult = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val sendJob = scope.launch {
+            try {
+                sendApp(message)
+                sendResult.complete(Unit)
+            } catch (e: Exception) {
+                sendResult.completeExceptionally(e)
             }
-            if (response == null) return null
-            val classified = com.mistral.tacho.tacho.Ddp.classify(response, requestSid, trep)
-            if (!classified.valid) throw IllegalStateException("DDP invalid: ${classified.reason}")
-            if (!classified.matches) continue
-            return classified
+        }
+        try {
+            while (true) {
+                if (System.currentTimeMillis() > deadline) throw IllegalStateException("COMMAND_DEADLINE_TIMEOUT")
+                if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+                val response = withTimeoutOrNull(timeoutMs) {
+                    suspendCancellableCoroutine<ByteArray> { cont ->
+                        pendingRx.set(cont)
+                        cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
+                    }
+                }
+                if (sendResult.isCompletedExceptionally) {
+                    sendResult.await()
+                }
+                if (response == null) return null
+                val classified = com.mistral.tacho.tacho.Ddp.classify(response, requestSid, trep)
+                if (!classified.valid) throw IllegalStateException("DDP invalid: ${classified.reason}")
+                if (!classified.matches) continue
+                return classified
+            }
+        } finally {
+            try {
+                sendJob.join()
+            } catch (_: Exception) {
+            }
         }
     }
 
