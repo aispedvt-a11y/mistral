@@ -3,8 +3,11 @@ package com.mistral.tacho
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.widget.Button
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -19,9 +22,9 @@ import kotlinx.coroutines.launch
  * водіння, залишок до обов'язкової перерви, денні/тижневі ліміти (Рег. 561/2006).
  *
  * Сторінка самостійно підключається до каналу DIAGNOSTICS (LIVE) вибраного
- * тахографа, зчитує DIDs і одразу відключається — це швидка операція без
- * зчитування картки. Денні/тижневі DIDs цей тахограф може мовчки ігнорувати —
- * тоді показуємо ліміти без розрахунку залишку.
+ * тахографа, зчитує DIDs і одразу відключається — швидка операція без
+ * зчитування картки. Якщо тахограф не вибрано явно — використовуємо адресу
+ * останнього вибраного (SharedPreferences), щоб сторінка працювала з одного дотику.
  */
 class DriverStateActivity : AppCompatActivity() {
 
@@ -30,14 +33,18 @@ class DriverStateActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
     private lateinit var modeText: TextView
+    private lateinit var modeDot: android.view.View
     private lateinit var speedText: TextView
     private lateinit var continuousText: TextView
     private lateinit var breakLeftText: TextView
+    private lateinit var breakProgress: ProgressBar
     private lateinit var breakText: TextView
     private lateinit var dailyText: TextView
     private lateinit var dailyLeftText: TextView
+    private lateinit var dailyProgress: ProgressBar
     private lateinit var weeklyText: TextView
     private lateinit var weeklyLeftText: TextView
+    private lateinit var weeklyProgress: ProgressBar
     private lateinit var logText: TextView
     private lateinit var refreshButton: Button
 
@@ -49,20 +56,26 @@ class DriverStateActivity : AppCompatActivity() {
         setContentView(R.layout.activity_driver_state)
 
         deviceAddress = intent.getStringExtra(EXTRA_DEVICE_ADDRESS)
+            ?: getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
+                .getString(MainActivity.KEY_LAST_DEVICE, null)
 
         link = TachographLink(this)
         link.logger = TachographLink.Logger { msg -> runOnUiThread { logLine(msg) } }
 
         statusText = findViewById(R.id.dsStatusText)
         modeText = findViewById(R.id.dsModeText)
+        modeDot = findViewById(R.id.dsModeDot)
         speedText = findViewById(R.id.dsSpeedText)
         continuousText = findViewById(R.id.dsContinuousText)
         breakLeftText = findViewById(R.id.dsBreakLeftText)
+        breakProgress = findViewById(R.id.dsBreakProgress)
         breakText = findViewById(R.id.dsBreakText)
         dailyText = findViewById(R.id.dsDailyText)
         dailyLeftText = findViewById(R.id.dsDailyLeftText)
+        dailyProgress = findViewById(R.id.dsDailyProgress)
         weeklyText = findViewById(R.id.dsWeeklyText)
         weeklyLeftText = findViewById(R.id.dsWeeklyLeftText)
+        weeklyProgress = findViewById(R.id.dsWeeklyProgress)
         logText = findViewById(R.id.dsLogText)
         refreshButton = findViewById(R.id.refreshButton)
 
@@ -70,8 +83,8 @@ class DriverStateActivity : AppCompatActivity() {
         refreshButton.setOnClickListener { refresh() }
 
         if (deviceAddress == null) {
-            statusText.text = "Тахограф не вибраний — поверніться і виберіть пристрій"
-            refreshButton.isEnabled = false
+            statusText.text = "Тахограф не вибраний: поверніться, запустіть пошук і виберіть пристрій"
+            logLine("Немає адреси пристрою — оновіть список і виберіть тахограф")
         } else {
             refresh()
         }
@@ -84,7 +97,7 @@ class DriverStateActivity : AppCompatActivity() {
             this, android.Manifest.permission.BLUETOOTH_CONNECT
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!hasPermission) {
-            statusText.text = "Немає дозволу Bluetooth — відкрийте головний екран і надайте дозвіл"
+            statusText.text = "Немає дозволу Bluetooth: відкрийте головний екран і надайте дозвіл"
             return
         }
         refreshButton.isEnabled = false
@@ -99,14 +112,12 @@ class DriverStateActivity : AppCompatActivity() {
                 val live = LiveReader(link).readLiveState { msg -> logLine(msg) }
                 updateFields(live)
 
-                // Канал відкрито і сесія активна — швидко запитуємо швидкість
-                // (F902 відповідає стабільно; readLiveState використав той самий
-                // DID під час перевірки нерухомості, тому відповідь очікувана).
+                // Швидкість (F902 відповідає стабільно; сесія ще активна).
                 val speedResp = link.sendUds(Uds.readDid(Uds.Dids.TACHOGRAPH_VEHICLE_SPEED))
                 if (speedResp != null) {
                     val check = Uds.classifySpeed(speedResp)
                     if (check.valid) {
-                        speedText.text = String.format("Швидкість: %.1f км/год", Uds.speedKmh(check.payload))
+                        speedText.text = String.format("%.0f км/г", Uds.speedKmh(check.payload))
                     }
                 }
 
@@ -116,7 +127,8 @@ class DriverStateActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
             } catch (e: Exception) {
-                statusText.text = "Помилка: ${e.message}"
+                statusText.text = "ПОМИЛКА: ${e.message}"
+                logLine("Помилка: ${e.message}")
             } finally {
                 try {
                     link.disconnectQuietly()
@@ -128,60 +140,95 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun updateFields(live: LiveReader.LiveState) {
-        modeText.text = "Режим: ${Uds.activityLabel(live.activity ?: "unknown")}"
+        // Режим + кольорова крапка.
+        val activity = live.activity ?: "unknown"
+        modeText.text = Uds.activityLabel(activity).uppercase()
+        val dotColor = when (activity) {
+            "rest" -> colorOf(R.color.ds_blue)
+            "available" -> colorOf(R.color.ds_amber)
+            "work" -> colorOf(R.color.ds_orange)
+            "drive" -> colorOf(R.color.ds_green)
+            else -> colorOf(R.color.ds_text_dim)
+        }
+        modeDot.backgroundTintList = ColorStateList.valueOf(dotColor)
+        modeText.setTextColor(if (activity == "unknown") colorOf(R.color.ds_text_dim) else colorOf(R.color.ds_text))
 
+        // Безперервне водіння + залишок до перерви.
         val cont = live.continuousMinutes
         if (cont != null) {
+            val left = (CONTINUOUS_LIMIT_MIN - cont).coerceAtLeast(0)
             continuousText.text = String.format("Безперервне водіння: %d год %02d хв", cont / 60, cont % 60)
-            val left = CONTINUOUS_LIMIT_MIN - cont
-            breakLeftText.text = if (left > 0) {
-                String.format("До обов'язкової перерви (4,5 год): %d хв", left)
-            } else {
-                "4,5 год водіння вичерпано — ПОТРІБНА ПЕРЕРВА 45 хв"
-            }
+            breakLeftText.text = formatRemaining(left, "перерва ЗАРАЗ")
+            breakLeftText.setTextColor(colorForUrgency(left, 15, 60))
+            breakProgress.progress = cont.coerceAtMost(CONTINUOUS_LIMIT_MIN)
+            tintProgress(breakProgress, colorForUrgency(left, 15, 60))
         } else {
             continuousText.text = "Безперервне водіння: недоступно"
-            breakLeftText.text = "До обов'язкової перерви (4,5 год): недоступно"
+            breakLeftText.text = "—"
+            breakLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
 
         val brk = live.breakMinutes
         breakText.text = if (brk != null) {
-            String.format("Поточна перерва: %d год %02d хв (повний відпочинок = 45 хв)", brk / 60, brk % 60)
+            String.format("Поточна перерва: %d год %02d хв (повна = 45 хв)", brk / 60, brk % 60)
         } else {
             "Поточна перерва: недоступно"
         }
 
+        // Денне водіння.
         val daily = live.dailyMinutes
         if (daily != null) {
-            dailyText.text = String.format("Денне водіння: %d год %02d хв", daily / 60, daily % 60)
-            val left = DAILY_LIMIT_MIN - daily
-            dailyLeftText.text = if (left > 0) {
-                String.format(
-                    "Залишок денного водіння: %d год %02d хв (9 год; до 10 год — двічі на тиждень)",
-                    left / 60, left % 60
-                )
-            } else {
-                "ДЕННИЙ ЛІМІТ 9 год ВИЧЕРПАНО"
-            }
+            val left = (DAILY_LIMIT_MIN - daily).coerceAtLeast(0)
+            dailyLeftText.text = formatRemaining(left, "ліміт 9 год вичерпано")
+            dailyLeftText.setTextColor(colorForUrgency(left, 30, 90))
+            dailyProgress.progress = daily.coerceAtMost(DAILY_LIMIT_MIN)
+            tintProgress(dailyProgress, colorForUrgency(left, 30, 90))
+            dailyText.text = String.format(
+                "Використано: %d год %02d хв (до 10 год — двічі на тиждень)", daily / 60, daily % 60
+            )
         } else {
-            dailyText.text = "Денне водіння: тахограф не віддає DID F99A"
-            dailyLeftText.text = "Залишок денного водіння: недоступно"
+            dailyLeftText.text = "—"
+            dailyLeftText.setTextColor(colorOf(R.color.ds_text_dim))
+            dailyText.text = "Тахограф не віддає денні дані (DID F99A) — точний облік після зчитування картки"
         }
 
+        // Тижневе водіння.
         val weekly = live.weeklyMinutes
         if (weekly != null) {
-            weeklyText.text = String.format("Тижневе водіння: %d год %02d хв", weekly / 60, weekly % 60)
-            val left = WEEKLY_LIMIT_MIN - weekly
-            weeklyLeftText.text = if (left > 0) {
-                String.format("Залишок тижневого водіння: %d год %02d хв (з 56 год)", left / 60, left % 60)
-            } else {
-                "ТИЖНЕВИЙ ЛІМІТ 56 год ВИЧЕРПАНО"
-            }
+            val left = (WEEKLY_LIMIT_MIN - weekly).coerceAtLeast(0)
+            weeklyLeftText.text = formatRemaining(left, "ліміт 56 год вичерпано")
+            weeklyLeftText.setTextColor(colorForUrgency(left, 60, 180))
+            weeklyProgress.progress = weekly.coerceAtMost(WEEKLY_LIMIT_MIN)
+            tintProgress(weeklyProgress, colorForUrgency(left, 60, 180))
+            weeklyText.text = String.format(
+                "Використано: %d год %02d хв (два тижні: 90 год)", weekly / 60, weekly % 60
+            )
         } else {
-            weeklyText.text = "Тижневе водіння: тахограф не віддає DID F99B"
-            weeklyLeftText.text = "Залишок тижневого водіння: недоступно"
+            weeklyLeftText.text = "—"
+            weeklyLeftText.setTextColor(colorOf(R.color.ds_text_dim))
+            weeklyText.text = "Тахограф не віддає тижневі дані (DID F99B) — точний облік після зчитування картки"
         }
     }
+
+    /** «X год Y хв» або «X хв», якщо менше години. */
+    private fun formatRemaining(minutes: Int, exhaustedLabel: String): String = when {
+        minutes <= 0 -> exhaustedLabel
+        minutes >= 60 -> String.format("%d год %02d хв", minutes / 60, minutes % 60)
+        else -> String.format("%d хв", minutes)
+    }
+
+    /** Колір за терміновістю: багато часу — зелений, мало — жовтий, критично — червоний. */
+    private fun colorForUrgency(leftMinutes: Int, warnMin: Int, dangerMin: Int): Int = when {
+        leftMinutes <= warnMin -> colorOf(R.color.ds_red)
+        leftMinutes <= dangerMin -> colorOf(R.color.ds_amber)
+        else -> colorOf(R.color.ds_green)
+    }
+
+    private fun tintProgress(bar: ProgressBar, color: Int) {
+        bar.progressTintList = ColorStateList.valueOf(color)
+    }
+
+    private fun colorOf(id: Int): Int = ContextCompat.getColor(this, id)
 
     private fun logLine(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)

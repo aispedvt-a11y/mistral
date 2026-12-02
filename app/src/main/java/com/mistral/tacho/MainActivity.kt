@@ -69,9 +69,12 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LIVE_TO_DOWNLOAD_SETTLE_MS = 5_000L
-        private const val PREFS_NAME = "mistral_settings"
+        const val PREFS_NAME = "mistral_settings"
         private const val KEY_TOKEN = "github_token"
         private const val KEY_AUTO_SEND = "auto_send_logs"
+
+        /** Адреса останнього вибраного тахографа — для сторінки «Стан водія». */
+        const val KEY_LAST_DEVICE = "last_device_address"
     }
 
     @SuppressLint("MissingPermission")
@@ -103,6 +106,10 @@ class MainActivity : AppCompatActivity() {
             selectedDevice = devices.getOrNull(position)
             connectButton.isEnabled = selectedDevice != null
             appendLog("Вибрано: ${selectedDevice?.name ?: selectedDevice?.address}")
+            selectedDevice?.address?.let { addr ->
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putString(KEY_LAST_DEVICE, addr).apply()
+            }
         }
 
         scanButton.setOnClickListener { startScanWithPermissions() }
