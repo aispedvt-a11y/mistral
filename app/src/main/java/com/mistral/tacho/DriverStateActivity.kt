@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
+import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
 import kotlinx.coroutines.launch
