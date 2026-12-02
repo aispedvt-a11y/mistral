@@ -477,7 +477,7 @@ class TachographLink(context: Context) {
                         cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
                     }
                 }
-                if (sendResult.isCompletedExceptionally) {
+                if (sendResult.isCompleted && sendResult.getCompletionExceptionOrNull() != null) {
                     sendResult.await()
                 }
                 if (response == null) return null
