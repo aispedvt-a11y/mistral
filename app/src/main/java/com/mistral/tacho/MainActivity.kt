@@ -20,7 +20,6 @@ import com.mistral.tacho.export.DddExporter
 import com.mistral.tacho.tacho.CardDataParser
 import com.mistral.tacho.tacho.CardReader
 import com.mistral.tacho.tacho.DrivingTimeCalculator
-import com.mistral.tacho.tacho.SessionAuthenticator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -169,13 +168,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readCard() {
-        val pin = findViewById<android.widget.EditText>(R.id.pinInput).text.toString()
         connectButton.isEnabled = false
         readCardButton.isEnabled = false
         lifecycleScope.launch {
             try {
-                val session = SessionAuthenticator(link, pin).authenticate()
-                appendLog("Сесія автентифікована (тахограф ${session.tachographId})")
+                // Діагностична проба: надсилаємо нульовий кадр і логуємо "сирий" hex-відповідь,
+                // щоб за журналом звірити реальний протокол обміну з тахографом.
+                appendLog("Діагностична проба обміну (0x00)…")
+                val probe = link.sendReceive(byteArrayOf(0x00), 6_000L)
+                appendLog("Проба: відповідь ${probe.size} Б — " +
+                    probe.joinToString(" ") { String.format("%02X", it) }.take(64))
                 val dump = CardReader(link).readDriverCard { msg -> runOnUiThread { appendLog(msg) } }
                 cardFiles = dump.files
                 val parsed = CardDataParser.parse(dump.files)

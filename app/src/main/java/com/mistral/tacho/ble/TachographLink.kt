@@ -118,8 +118,61 @@ class TachographLink(context: Context) {
         }
     }
 
+    suspend fun ensureBonded(device: BluetoothDevice) {
+        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            log("Пристрій уже зпарений з Android")
+            return
+        }
+        log("Запускаю системний паринг — введіть код, показаний на екрані тахографа")
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: android.content.Intent) {
+                val bondedDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
+                val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                if (bondedDevice?.address != device.address) return
+                when (state) {
+                    BluetoothDevice.BOND_BONDED -> {
+                        log("Системний паринг успішний")
+                        bondState.set(Unit)
+                    }
+                    BluetoothDevice.BOND_NONE -> {
+                        log("Системний паринг не вдався")
+                        bondState.set(Unit)
+                    }
+                }
+            }
+        }
+        val filter = android.content.IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        appContext.registerReceiver(receiver, filter)
+        try {
+            if (!device.createBond()) {
+                throw IllegalStateException("Система відхилила запит парингу")
+            }
+            withTimeoutOrNull(BOND_TIMEOUT_MS) {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    bondContinuation.set(cont)
+                    cont.invokeOnCancellation { bondContinuation.compareAndSet(cont, null) }
+                }
+            } ?: run {
+                bondContinuation.getAndSet(null)
+                throw IllegalStateException("Таймаут системного парингу")
+            }
+            if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                throw IllegalStateException("Паринг не завершено — перевірте код на екрані тахографа")
+            }
+        } finally {
+            try {
+                appContext.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private val bondState = AtomicReference<Unit?>(null)
+    private val bondContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
+
     suspend fun connect(device: BluetoothDevice) {
         stopScan()
+        ensureBonded(device)
         log("Підключення до ${device.name ?: device.address}…")
         val connected = suspendCancellableCoroutine { cont ->
             val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
@@ -217,6 +270,7 @@ class TachographLink(context: Context) {
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             val value = characteristic.value ?: return
             if (characteristic.uuid != notifyChar?.uuid) return
+            log("◀ RX ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
             rxBuffer.write(value)
             tryDeliverFrame()
         }
@@ -262,6 +316,7 @@ class TachographLink(context: Context) {
     suspend fun sendReceive(frame: ByteArray, timeoutMs: Long = FRAME_TIMEOUT_MS): ByteArray {
         val key = sessionKey
         val payload = if (key != null) encrypt(key, frame) else frame
+        log("▶ TX ${frame.size} Б: " + frame.joinToString(" ") { String.format("%02X", it) }.take(120))
         rxBuffer.reset()
         writeChunks(withLengthPrefix(payload))
         val response = withTimeoutOrNull(timeoutMs) {
@@ -386,6 +441,7 @@ class TachographLink(context: Context) {
     companion object {
         private val UUID_CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val SCAN_DURATION_MS = 12_000L
+        private const val BOND_TIMEOUT_MS = 60_000L
         private const val MTU_REQUEST = 517
         private const val DEFAULT_MTU = 23
         private const val FRAME_TIMEOUT_MS = 8_000L
