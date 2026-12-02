@@ -243,6 +243,9 @@ class MainActivity : AppCompatActivity() {
                 cardPayload = transfer.payload
                 appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
                 statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                appendLog("Зчитування перервано (почато нове підключення)")
+                statusText.text = "Зчитування перервано"
             } catch (e: Exception) {
                 appendLog("Помилка зчитування: ${e.message}")
                 statusText.text = "Помилка зчитування"

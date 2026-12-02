@@ -109,6 +109,11 @@ class CardReader(private val link: TachographLink) {
         val assembler = Ddp.CardAssembler()
         var lastProgress = 0
         var firstPacket = true
+        // Регламент (Додаток 7, DDP_011): після позитивної відповіді на RequestUpload IDE
+        // мусить надіслати Transfer Data Request (SID 36, TREP 06 — картка, слот 1) —
+        // саме цей запит запускає передачу даних картки (позитивна відповідь SID 76).
+        onProgress("Запит передачі даних картки (TREP 06, слот 1)…")
+        link.sendApp(Ddp.CARD_SLOT_1)
         while (true) {
             val message = if (firstPacket) {
                 val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
