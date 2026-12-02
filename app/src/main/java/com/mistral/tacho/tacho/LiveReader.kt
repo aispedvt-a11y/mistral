@@ -78,10 +78,9 @@ class LiveReader(private val link: TachographLink) {
 
         // Необов'язкові дані водія. Дехто з DID цей тахограф мовчки ігнорує,
         // а кожен такий запит спалює один невідновний server-кредит, тому:
-        // - DID з набору silentDids не запитуємо взагалі;
-        // - після першого DID без відповіді пропускаємо всі наступні.
-        // Пам'ять silentDids — лише на одну сесію (поле екземпляра): процесний набір
-        // після одного випадкового таймауту назавжди чорнив всі DIDs.
+        // - DID з набору silentDids не запитуємо взагалі (пам'ять — лише на одну сесію).
+        // Таймаут ОДНОГО DID пропускає лише його: цей DTCO (F903) мовчить, але
+        // сусідні F923/F925/F99A/F99B відповідають — не втрачаємо їхні дані.
         var activity: String? = null
         var continuous: Int? = null
         var breakMinutes: Int? = null
@@ -99,13 +98,10 @@ class LiveReader(private val link: TachographLink) {
             if (silentDids.contains(did)) continue
             val response = link.sendUds(Uds.readDid(did))
             if (response == null) {
-                synchronized(silentDids) {
-                    // Цей DID і всі наступні за замовчуванням мовчать — не спалюємо кредити.
-                    val fromIndex = optionalDids.indexOf(did)
-                    for (remaining in optionalDids.drop(fromIndex)) silentDids.add(remaining)
-                }
-                onProgress(String.format("DID %04X: немає відповіді — решта необов'язкових даних пропущена", did))
-                break
+                // Мовчить лише ЦЕЙ DID — пропускаємо тільки його, решту все одно пробуємо.
+                synchronized(silentDids) { silentDids.add(did) }
+                onProgress(String.format("DID %04X: немає відповіді — пропущено", did))
+                continue
             }
             when (did) {
                 Uds.Dids.DRIVER_1_WORKING_STATE ->

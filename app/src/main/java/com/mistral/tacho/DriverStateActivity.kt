@@ -110,16 +110,15 @@ class DriverStateActivity : AppCompatActivity() {
                 statusText.text = "Підключено: ${link.connectedName ?: address}"
 
                 val live = LiveReader(link).readLiveState { msg -> logLine(msg) }
-                updateFields(live)
 
                 // Швидкість (F902 відповідає стабільно; сесія ще активна).
+                var speedKmh = 0.0
                 val speedResp = link.sendUds(Uds.readDid(Uds.Dids.TACHOGRAPH_VEHICLE_SPEED))
                 if (speedResp != null) {
                     val check = Uds.classifySpeed(speedResp)
-                    if (check.valid) {
-                        speedText.text = String.format("%.0f км/г", Uds.speedKmh(check.payload))
-                    }
+                    if (check.valid) speedKmh = Uds.speedKmh(check.payload)
                 }
+                updateFields(live, speedKmh)
 
                 // Коректне закриття LIVE-каналу (кредит 0xFF) перед відключенням.
                 try {
@@ -139,10 +138,16 @@ class DriverStateActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateFields(live: LiveReader.LiveState) {
-        // Режим + кольорова крапка.
-        val activity = live.activity ?: "unknown"
-        modeText.text = Uds.activityLabel(activity).uppercase()
+    private fun updateFields(live: LiveReader.LiveState, speedKmh: Double) {
+        // Режим + кольорова крапка. Цей DTCO не віддає DID F903 (режим), тому
+        // якщо швидкість > 0 — водіння очевидне з фізики, показуємо його.
+        var activity = live.activity ?: "unknown"
+        var inferred = false
+        if (activity == "unknown" && speedKmh > 0.5) {
+            activity = "drive"
+            inferred = true
+        }
+        modeText.text = Uds.activityLabel(activity).uppercase() + if (inferred) " (за швидкістю)" else ""
         val dotColor = when (activity) {
             "rest" -> colorOf(R.color.ds_blue)
             "available" -> colorOf(R.color.ds_amber)
@@ -151,7 +156,12 @@ class DriverStateActivity : AppCompatActivity() {
             else -> colorOf(R.color.ds_text_dim)
         }
         modeDot.backgroundTintList = ColorStateList.valueOf(dotColor)
-        modeText.setTextColor(if (activity == "unknown") colorOf(R.color.ds_text_dim) else colorOf(R.color.ds_text))
+        modeText.setTextColor(
+            if (activity == "unknown" && !inferred) colorOf(R.color.ds_text_dim)
+            else colorOf(R.color.ds_text)
+        )
+        // Швидкість у картці режиму.
+        speedText.text = String.format("%.0f км/г", speedKmh)
 
         // Безперервне водіння + залишок до перерви.
         val cont = live.continuousMinutes
