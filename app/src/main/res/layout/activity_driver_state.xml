@@ -11,7 +11,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Заголовок + кнопка оновлення -->
+        <!-- Заголовок -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -34,7 +34,7 @@
                 android:text="Оновити" />
         </LinearLayout>
 
-        <!-- Велика картка: режим + швидкість -->
+        <!-- Статус зараз: їдете / стоїте -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -42,52 +42,47 @@
             android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ЩО ЗАРАЗ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/dsStatusText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:text="Підключення…"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="13sp" />
+                android:textColor="@color/ds_text"
+                android:textSize="34sp"
+                android:textStyle="bold" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/dsSpeedText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginTop="4dp"
+                android:text="Швидкість: —"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="16sp" />
 
-                <View
-                    android:id="@+id/dsModeDot"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:background="@drawable/bg_pill" />
-
-                <TextView
-                    android:id="@+id/dsModeText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:text="—"
-                    android:textColor="@color/ds_text"
-                    android:textSize="30sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/dsSpeedText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0 км/г"
-                    android:textColor="@color/ds_blue"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/dsUpdatedAtText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Картка: залишок до перерви -->
+        <!-- Головний розрахунок: залишок до 45-хв перерви -->
         <LinearLayout
+            android:id="@+id/dsBreakCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
@@ -98,7 +93,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ДО ОБОВ'ЯЗКОВОЇ ПЕРЕРВИ (4,5 ГОД)"
+                android:text="ДО ПЕРЕРВИ 45 ХВ (ЛІМІТ 4,5 ГОД ВОДІННЯ)"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -110,7 +105,7 @@
                 android:layout_marginTop="6dp"
                 android:text="—"
                 android:textColor="@color/ds_green"
-                android:textSize="40sp"
+                android:textSize="44sp"
                 android:textStyle="bold" />
 
             <ProgressBar
@@ -133,16 +128,16 @@
                 android:textSize="14sp" />
 
             <TextView
-                android:id="@+id/dsBreakText"
+                android:id="@+id/dsBreakHintText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Поточна перерва: —"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
+                android:layout_marginTop="6dp"
+                android:text=""
+                android:textColor="@color/ds_amber"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Картка: денне водіння -->
+        <!-- Чесний блок: чого тахограф не віддає -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -154,42 +149,33 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ДЕННЕ ВОДІННЯ (ЛІМІТ 9 ГОД)"
+                android:text="ДЖЕРЕЛА ДАНИХ ЦЬОГО ТАХОГРАФА"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/dsDailyLeftText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="—"
-                android:textColor="@color/ds_green"
-                android:textSize="40sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                android:id="@+id/dsDailyProgress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:layout_marginTop="10dp"
-                android:max="540"
-                android:progress="0"
-                android:progressDrawable="@drawable/progress_rounded" />
-
-            <TextView
-                android:id="@+id/dsDailyText"
+                android:id="@+id/dsSourcesText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Використано: — (до 10 год — двічі на тиждень)"
+                android:lineSpacingExtra="4dp"
+                android:text=""
                 android:textColor="@color/ds_text_dim"
                 android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:text="Точні денні/тижневі години та режим роботи — зчитуються з картки водія (.ddd) на головному екрані: у пам'яті картки є всі записи діяльності."
+                android:textColor="@color/ds_text_dim"
+                android:textSize="13sp"
+                android:textStyle="italic" />
         </LinearLayout>
 
-        <!-- Картка: тижневе водіння -->
+        <!-- Довідка лімітів -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -201,54 +187,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ТИЖНЕВЕ ВОДІННЯ (ЛІМІТ 56 ГОД)"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsWeeklyLeftText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="—"
-                android:textColor="@color/ds_green"
-                android:textSize="40sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                android:id="@+id/dsWeeklyProgress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:layout_marginTop="10dp"
-                android:max="3360"
-                android:progress="0"
-                android:progressDrawable="@drawable/progress_rounded" />
-
-            <TextView
-                android:id="@+id/dsWeeklyText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Використано: — (два тижні: 90 год)"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <!-- Довідка по лімітах -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="ЛІМІТИ — РЕГЛАМЕНТ (ЄС) 561/2006"
+                android:text="ДОВІДКА — РЕГЛАМЕНТ (ЄС) 561/2006"
                 android:textColor="@color/ds_text"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -258,7 +197,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:lineSpacingExtra="4dp"
-                android:text="• Добове водіння: 9 год; до 10 год — двічі на тиждень\n• Тижневе водіння: 56 год; два послідовні тижні: 90 год\n• Перерва: 45 хв після 4,5 год водіння (можна 15+30 або 30+15)\n• Добовий відпочинок: 11 год; скорочений 9 год — не більше 3 разів між тижневими\n• Тижневий відпочинок: 45 год; скорочений 24 год (компенсація за 3 тижні)"
+                android:text="• Водіння без перерви: 4,5 год → перерва 45 хв (можна 15+30)\n• Добове водіння: 9 год; до 10 год — двічі на тиждень\n• Тижневе: 56 год; два тижні поспіль: 90 год\n• Добовий відпочинок: 11 год (скорочений 9 год — ≤3 разів)\n• Тижневий відпочинок: 45 год (скорочений 24 год)"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="14sp" />
         </LinearLayout>
