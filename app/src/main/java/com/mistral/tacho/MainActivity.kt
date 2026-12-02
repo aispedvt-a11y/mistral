@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -37,6 +38,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedDevice: BluetoothDevice? = null
 
     private var cardPayload: ByteArray? = null
+
+    /** Wake lock на час зчитування: без нього Android засинає і довга передача обривається. */
+    private var readWakeLock: PowerManager.WakeLock? = null
 
     private lateinit var statusText: TextView
     private lateinit var modeText: TextView
@@ -222,6 +226,13 @@ class MainActivity : AppCompatActivity() {
         }
         connectButton.isEnabled = false
         readCardButton.isEnabled = false
+        // Довга передача картки: тримаємо CPU активним (до 30 хв), інакше пристрій засинає.
+        try {
+            readWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MistralTacho:CardRead")
+                .apply { setReferenceCounted(false); acquire(30L * 60L * 1000L) }
+        } catch (_: Exception) {
+        }
         lifecycleScope.launch {
             try {
                 // Крок 2а: розбудження сесії (TesterPresent) + перевірка нерухомості.
@@ -250,6 +261,11 @@ class MainActivity : AppCompatActivity() {
                 appendLog("Помилка зчитування: ${e.message}")
                 statusText.text = "Помилка зчитування"
             } finally {
+                try {
+                    readWakeLock?.let { if (it.isHeld) it.release() }
+                } catch (_: Exception) {
+                }
+                readWakeLock = null
                 try {
                     link.disconnectQuietly()
                 } catch (_: Exception) {

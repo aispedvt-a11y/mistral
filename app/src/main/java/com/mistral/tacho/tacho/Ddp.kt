@@ -174,7 +174,20 @@ object Ddp {
 
             if (parsed.sid == 0x7F && (data.getOrNull(1)?.toInt()?.and(0xFF)) == 0x36) {
                 val nrc = data.getOrNull(2)?.toInt()?.and(0xFF)
-                return if (nrc == 0x78) PushResult.Pending else PushResult.Error("NRC 0x${nrc?.toString(16)}")
+                return when (nrc) {
+                    0x78 -> PushResult.Pending
+                    // NRC 0x12: даних більше немає — якщо щось вже зчитано, вважаємо передачу завершеною.
+                    0x12 -> {
+                        if (total > 0) {
+                            done = true
+                            PushResult.Complete(submessages, total, merge())
+                        } else {
+                            PushResult.Error("NRC 0x12 — тахограф не має даних для передачі")
+                        }
+                    }
+                    0x22 -> PushResult.Error("NRC 0x22 — умови не виконано: перевірте, що картка вставлена у слот 1, а тахограф не зайнятий")
+                    else -> PushResult.Error("NRC 0x" + (nrc ?: 0).toString(16))
+                }
             }
             if (parsed.sid != 0x76 || (data.getOrNull(1)?.toInt()?.and(0xFF)) != 0x06) {
                 return PushResult.Ignored
@@ -194,6 +207,10 @@ object Ddp {
             multipart = true
             val counter = ((data[2].toInt() and 0xFF) shl 8) or (data[3].toInt() and 0xFF)
             if (counter != expectedCounter) {
+                // Дубль підкадра (ретрансляція VU): підтверджуємо ще раз без додавання даних.
+                if (expectedCounter > 1 && counter == expectedCounter - 1) {
+                    return PushResult.Continue(submessages, total, buildAck(expectedCounter))
+                }
                 return PushResult.Error("лічильник: очікувалось $expectedCounter, отримано $counter")
             }
             val payload = data.copyOfRange(4, data.size)
