@@ -1,6 +1,7 @@
 package com.mistral.tacho.tacho
 
 import com.mistral.tacho.ble.TachographLink
+import kotlinx.coroutines.delay
 
 /**
  * Завантаження даних картки водія (слот 1) з тахографа через DDP-сесію:
@@ -11,6 +12,18 @@ class CardReader(private val link: TachographLink) {
 
     companion object {
         private const val FIRST_PACKET_TIMEOUT_MS = 90_000L
+
+        /** P2 max за регламентом (Додаток 7): стільки VU має відповісти на запит. */
+        private const val P2_TIMEOUT_MS = 5_000L
+
+        /** Пауза після StartCommunication: тахограф може бути зайнятий підготовкою завантаження. */
+        private const val SESSION_SETTLE_MS = 1_000L
+
+        /** P3 min: мінімальна пауза між повторними передачами (DDP_027). */
+        private const val RETRY_GAP_MS = 300L
+
+        /** Щонайбільше 3 передачі одного запиту (DDP_027). */
+        private const val MAX_TRANSMISSIONS = 3
     }
 
     data class CardTransfer(val payload: ByteArray, val submessages: Int, val tlvObjects: Int)
@@ -27,49 +40,47 @@ class CardReader(private val link: TachographLink) {
             throw IllegalStateException("StartCommunication: параметри не C1 EA 8F")
         }
 
-        // Запит 0x10 81 несе біт SPRMIB (0x80) = «не надсилати позитивну відповідь» (ISO 14229).
-        // Частина прошивок (зокрема DTCO-KN 7631K) сумлінно мовчить, хоча сесію встановлює.
-        // Тому таймаут тут — не фатальна помилка: справжній стан сесії перевіримо RequestUpload.
+        // Після позитивної відповіді на StartCommunication тахограф може бути зайнятий підготовкою
+        // завантаження («анімація» на дисплеї) і тимчасово ігнорувати запити. Даємо йому час.
+        delay(SESSION_SETTLE_MS)
+
+        // Регламент (Додаток 7, DDP_027): якщо відповіді немає протягом P2 max, IDE повторює
+        // той самий запит — щонайбільше 3 передачі загалом, з паузою ≥ P3 min між ними.
         onProgress("Крок 2/6: діагностична сесія…")
-        var sessionConfirmed = true
-        try {
-            val session = requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
-            if (!(session.data.size >= 2 &&
-                    (session.data[0].toInt() and 0xFF) == 0x50 &&
-                    (session.data[1].toInt() and 0xFF) == 0x81)
-            ) {
-                throw IllegalStateException("StartDiagnosticSession: параметр не 81")
-            }
+        val session = try {
+            requirePositive(
+                "StartDiagnosticSession",
+                sendWithRetries("StartDiagnosticSession", Ddp.START_DIAGNOSTIC_SESSION, 0x10, onProgress),
+                0x10
+            )
         } catch (e: IllegalStateException) {
-            if (e.message != "StartDiagnosticSession: TIMEOUT") throw e
-            sessionConfirmed = false
-            onProgress("Підтвердження сесії не надійшло (придушена відповідь) — перевіряємо сесію запитом на завантаження…")
+            // Діагностична проба: якщо VU відповість хоча б NRC — він живий, і код підкаже причину.
+            val probe = link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35, timeoutMs = P2_TIMEOUT_MS)
+            val probeInfo = when {
+                probe == null -> "проба RequestUpload теж без відповіді (VU ігнорує все після StartCommunication)"
+                probe.negative -> "проба RequestUpload: NRC 0x" + (probe.nrc ?: 0).toString(16) + " — VU живий!"
+                else -> "проба RequestUpload: несподівана позитивна відповідь — VU живий!"
+            }
+            throw IllegalStateException(
+                "Діагностична сесія не встановлюється (${e.message}); $probeInfo. «Аварія 12» = «збій під час завантаження». " +
+                    "Перевірте: рівно ОДНА картка водія в слоті 1 (дві картки = передача не відбувається), " +
+                    "другий слот порожній, без сервісної/компанійської картки, запалювання увімкнене.",
+                e
+            )
+        }
+        if (!(session.data.size >= 2 &&
+                (session.data[0].toInt() and 0xFF) == 0x50 &&
+                (session.data[1].toInt() and 0xFF) == 0x81)
+        ) {
+            throw IllegalStateException("StartDiagnosticSession: параметр не 81")
         }
 
         onProgress("Крок 3/6: запит на завантаження…")
-        var upload = link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35)
-        if (upload == null && !sessionConfirmed) {
-            // Сесія, схоже, не активна: повторюємо StartDiagnosticSession і пробуємо ще раз.
-            onProgress("Повтор: діагностична сесія…")
-            val session2 = try {
-                requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
-            } catch (e: IllegalStateException) {
-                throw IllegalStateException(
-                    "Діагностична сесія не встановлюється (${e.message}). «Аварія 12» на тахографі = «збій під час завантаження». " +
-                        "Перевірте: рівно ОДНА картка водія в слоті 1 (дві картки = передача не відбувається), запалювання увімкнене.",
-                    e
-                )
-            }
-            if (!(session2.data.size >= 2 &&
-                    (session2.data[0].toInt() and 0xFF) == 0x50 &&
-                    (session2.data[1].toInt() and 0xFF) == 0x81)
-            ) {
-                throw IllegalStateException("StartDiagnosticSession: параметр не 81")
-            }
-            onProgress("Повтор: запит на завантаження…")
-            upload = link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35)
-        }
-        val uploadResult = requirePositive("RequestUpload", upload, 0x35)
+        val uploadResult = requirePositive(
+            "RequestUpload",
+            sendWithRetries("RequestUpload", Ddp.REQUEST_UPLOAD, 0x35, onProgress),
+            0x35
+        )
         if (!(uploadResult.data.size >= 3 &&
                 (uploadResult.data[0].toInt() and 0xFF) == 0x75 &&
                 (uploadResult.data[1].toInt() and 0xFF) == 0x00 &&
@@ -125,6 +136,27 @@ class CardReader(private val link: TachographLink) {
                 }
             }
         }
+    }
+
+    /**
+     * Надсилає DDP-запит з повторами за DDP_027: до 3 передач, P2 max на кожну,
+     * пауза ≥ P3 min між ними. Негативна відповідь (NRC) припиняє повтори одразу —
+     * її обробляє requirePositive (NRC також цінний для діагностики).
+     */
+    private suspend fun sendWithRetries(
+        label: String,
+        message: ByteArray,
+        requestSid: Int,
+        onProgress: (String) -> Unit
+    ): Ddp.Classified? {
+        var last: Ddp.Classified? = null
+        for (attempt in 1..MAX_TRANSMISSIONS) {
+            if (attempt > 1) onProgress("$label: повтор $attempt/$MAX_TRANSMISSIONS (DDP_027)…")
+            last = link.sendSimple(message, requestSid, timeoutMs = P2_TIMEOUT_MS)
+            if (last != null) return last
+            if (attempt < MAX_TRANSMISSIONS) delay(RETRY_GAP_MS)
+        }
+        return null
     }
 
     private fun requirePositive(label: String, result: Ddp.Classified?, requestSid: Int): Ddp.Classified {
