@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/dsStatusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Стан водія — підключення…"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/refreshButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Оновити" />
+
+            <Button
+                android:id="@+id/backButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="Назад" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/dsModeText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Режим: —"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/dsSpeedText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Швидкість: —"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/dsContinuousText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Безперервне водіння: —"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/dsBreakLeftText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="До обов'язкової перерви (4,5 год): —"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/dsBreakText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Поточна перерва: —"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/dsDailyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Денне водіння: —"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/dsDailyLeftText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Залишок денного водіння (9 год): —"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/dsWeeklyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Тижневе водіння: —"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/dsWeeklyLeftText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Залишок тижневого водіння (56 год): —"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Ліміти режиму праці та відпочинку — Регламент (ЄС) 561/2006"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="• Добове водіння: 9 год; до 10 год — двічі на тиждень\n• Тижневе водіння: 56 год\n• Два послідовні тижні: 90 год\n• Перерва: 45 хв після 4,5 год водіння (можна 15+30 або 30+15)\n• Добовий відпочинок: 11 год (звичайний), скорочений 9 год — не більше 3 разів між тижневими відпочинками\n• Тижневий відпочинок: 45 год, скорочений — 24 год (компенсація протягом 3 тижнів)"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Примітка: тахограф віддає в реальному часі лише безперервне водіння. Точний облік денних/тижневих годин — після зчитування картки водія (.ddd) на головному екрані."
+            android:textSize="13sp"
+            android:textStyle="italic" />
+
+        <TextView
+            android:id="@+id/dsLogText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

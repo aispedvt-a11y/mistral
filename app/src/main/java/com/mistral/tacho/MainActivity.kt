@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var readCardButton: Button
     private lateinit var exportButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var driverStateButton: Button
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -93,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         readCardButton = findViewById(R.id.readCardButton)
         exportButton = findViewById(R.id.exportButton)
         disconnectButton = findViewById(R.id.disconnectButton)
+        driverStateButton = findViewById(R.id.driverStateButton)
         val devicesList = findViewById<ListView>(R.id.devicesList)
 
         devicesAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, deviceLabels)
@@ -110,6 +112,16 @@ class MainActivity : AppCompatActivity() {
         disconnectButton.setOnClickListener {
             link.disconnect()
             updateUiState()
+        }
+        driverStateButton.setOnClickListener {
+            val device = selectedDevice
+            if (device == null) {
+                appendLog("Спочатку виберіть тахограф у списку")
+                return@setOnClickListener
+            }
+            val intent = android.content.Intent(this, DriverStateActivity::class.java)
+                .putExtra(DriverStateActivity.EXTRA_DEVICE_ADDRESS, device.address)
+            startActivity(intent)
         }
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
