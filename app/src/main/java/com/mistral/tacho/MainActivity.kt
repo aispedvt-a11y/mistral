@@ -224,9 +224,9 @@ class MainActivity : AppCompatActivity() {
         readCardButton.isEnabled = false
         lifecycleScope.launch {
             try {
-                // Крок 2а: ще одна перевірка нерухомості через LIVE-канал.
-                appendLog("Перевірка нерухомості перед зчитуванням…")
-                LiveReader(link).assertStationary()
+                // Крок 2а: розбудження сесії (TesterPresent) + перевірка нерухомості.
+                appendLog("Розбудження сесії і перевірка нерухомості…")
+                LiveReader(link).wakeAndAssertStationary()
 
                 // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
                 appendLog("Закриття LIVE-каналу…")

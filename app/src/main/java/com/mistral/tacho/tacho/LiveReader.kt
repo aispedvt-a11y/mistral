@@ -42,6 +42,21 @@ class LiveReader(private val link: TachographLink) {
     }
 
     /**
+     * Розбудження UDS-сесії перед зчитуванням картки: сесія тахографа
+     * самозакривається через кілька секунд бездіяльності (таймер S3),
+     * тому без свіжого TesterPresent запити мовчать (таймаут).
+     */
+    suspend fun wakeAndAssertStationary() {
+        val tp = link.sendUds(Uds.testerPresent())
+            ?: throw IllegalStateException("Розбудження сесії: ТАЙМАУТ (TesterPresent не відповів)")
+        if (tp.isEmpty() || (tp[0].toInt() and 0xFF) != 0x7E) {
+            throw IllegalStateException("Розбудження сесії: негативна відповідь TesterPresent")
+        }
+        delay(SETTLE_AFTER_TESTER_PRESENT_MS)
+        assertStationary()
+    }
+
+    /**
      * Повна LIVE-сесія після підключення до каналу DIAGNOSTICS.
      * TesterPresent обов'язковий: без нього тахограф не приймає подальші запити.
      */
