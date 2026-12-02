@@ -13,19 +13,25 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.ByteArrayOutputStream
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/**
+ * BLE-канал до смарт-тахографа (VDO DTCO 4.x, Stoneridge 2.x) за протоколом
+ * віддаленого завантаження. Використовує сервіс Download з парою
+ * характеристик FIFO/credits та flow-control на основі кредитів.
+ */
 @SuppressLint("MissingPermission")
 class TachographLink(context: Context) {
 
@@ -38,26 +44,32 @@ class TachographLink(context: Context) {
     private val appContext: Context = context.applicationContext
     private val adapter: BluetoothAdapter?
         get() = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var gatt: BluetoothGatt? = null
-    private var writeChar: BluetoothGattCharacteristic? = null
-    private var notifyChar: BluetoothGattCharacteristic? = null
+    private var fifoChar: BluetoothGattCharacteristic? = null
+    private var creditsChar: BluetoothGattCharacteristic? = null
+
+    private val itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
+    private var messageHandler: ((ByteArray) -> Unit)? = null
+
+    private val creditLock = Object()
+    private var serverCredits = 0
+    private val creditWaiters = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
 
     private val pendingRx = AtomicReference<CancellableContinuation<ByteArray>?>(null)
-    private val rxBuffer = ByteArrayOutputStream()
+    private val rxBuffer = java.io.ByteArrayOutputStream()
     private val writeQueue = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
+    private val writeMutex = Mutex()
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
 
     @Volatile
-    private var sessionKey: SecretKeySpec? = null
-
-    @Volatile
     private var connectedDevice: BluetoothDevice? = null
 
     @Volatile
-    private var currentMtu: Int = DEFAULT_MTU
+    private var peerClosed = false
 
     val isConnected: Boolean get() = gatt != null && connectedDevice != null
     val connectedName: String? get() = connectedDevice?.name ?: connectedDevice?.address
@@ -174,6 +186,7 @@ class TachographLink(context: Context) {
         stopScan()
         ensureBonded(device)
         log("Підключення до ${device.name ?: device.address}…")
+        peerClosed = false
         val connected = suspendCancellableCoroutine { cont ->
             val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             if (newGatt == null) {
@@ -189,8 +202,7 @@ class TachographLink(context: Context) {
             connectedDevice = device
         }
         gatt = connected
-        enableNotifications(connected)
-        log("Готово: канал встановлено, можна проходити автентифікацію сесії.")
+        log("Готово: канал встановлено, можна зчитувати картку.")
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -203,9 +215,10 @@ class TachographLink(context: Context) {
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     log("GATT: відключено (status=$status)")
-                    sessionKey = null
                     connectedDevice = null
+                    peerClosed = true
                     failPending("З'єднання втрачено")
+                    grantCreditWaiters(0, "З'єднання втрачено")
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) {
                             c.resumeWithException(IllegalStateException("Відключено під час ініціалізації"))
@@ -225,23 +238,36 @@ class TachographLink(context: Context) {
                 failConnect("Помилка виявлення сервісів: $status")
                 return
             }
-            dumpGatt(g)
-            val pair = pickCharacteristics(g)
-            if (pair == null) {
-                failConnect("Канал обміну не знайдено: немає пари write/notify|indicate характеристик")
+            val download = g.getService(UUID_DOWNLOAD_SERVICE)
+            if (download == null) {
+                dumpGatt(g)
+                failConnect("Сервіс завантаження DTCO не знайдено (це тахограф 2-го покоління?)")
                 return
             }
-            writeChar = pair.first
-            notifyChar = pair.second
-            log("Канал: сервіс ${pair.first.service.uuid}")
+            fifoChar = download.getCharacteristic(UUID_FIFO)
+            creditsChar = download.getCharacteristic(UUID_CREDITS)
+            if (fifoChar == null || creditsChar == null) {
+                failConnect("Характеристики FIFO/credits не знайдено в сервісі завантаження")
+                return
+            }
+            log("Канал: сервіс завантаження, FIFO+credits знайдено")
             g.requestMtu(MTU_REQUEST)
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             log("MTU = $mtu (status=$status)")
-            currentMtu = mtu
-            connectContinuation.getAndSet(null)?.let { c ->
-                if (c.isActive) c.resume(g)
+            scope.launch {
+                try {
+                    enableIndications(creditsChar!!)
+                    enableIndications(fifoChar!!)
+                    writeOne(byteArrayOf(1))
+                    log("Flow-control відкрито (початковий кредит 1)")
+                    connectContinuation.getAndSet(null)?.let { c ->
+                        if (c.isActive) c.resume(g)
+                    }
+                } catch (e: Exception) {
+                    failConnect("Помилка ініціалізації каналу: ${e.message}")
+                }
             }
         }
 
@@ -249,7 +275,7 @@ class TachographLink(context: Context) {
             descriptorContinuation.getAndSet(null)?.let { c ->
                 if (c.isActive) {
                     if (status == BluetoothGatt.GATT_SUCCESS) c.resume(Unit)
-                    else c.resumeWithException(IllegalStateException("Не вдалося увімкнути нотифікації: $status"))
+                    else c.resumeWithException(IllegalStateException("Не вдалося увімкнути індикації: $status"))
                 }
             }
         }
@@ -267,16 +293,10 @@ class TachographLink(context: Context) {
         @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             val value = characteristic.value ?: return
-            if (characteristic.uuid != notifyChar?.uuid) return
-            log("◀ RX ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
-            rxBuffer.write(value)
-            tryDeliverFrame()
-        }
-    }
-
-    private fun failConnect(message: String) {
-        connectContinuation.getAndSet(null)?.let { c ->
-            if (c.isActive) c.resumeWithException(IllegalStateException(message))
+            when (characteristic.uuid) {
+                UUID_CREDITS -> handleCredits(value)
+                UUID_FIFO -> handleFifo(value)
+            }
         }
     }
 
@@ -299,133 +319,181 @@ class TachographLink(context: Context) {
         }
     }
 
-    private fun pickCharacteristics(g: BluetoothGatt): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
-        val generic = setOf(
-            UUID.fromString("00001800-0000-1000-8000-00805f9b34fb"),
-            UUID.fromString("00001801-0000-1000-8000-00805f9b34fb"),
-            UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb"),
-            UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
-        )
-        fun isTx(c: BluetoothGattCharacteristic) =
-            c.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
-                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
-        fun isRx(c: BluetoothGattCharacteristic) =
-            c.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or
-                BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
-
-        val customServices = g.services.filter { it.uuid !in generic }
-        // 1) пара в одному кастомному сервісі
-        for (service in customServices) {
-            val w = service.characteristics.firstOrNull(::isTx)
-            val n = service.characteristics.firstOrNull(::isRx)
-            if (w != null && n != null) return w to n
+    private fun failConnect(message: String) {
+        connectContinuation.getAndSet(null)?.let { c ->
+            if (c.isActive) c.resumeWithException(IllegalStateException(message))
         }
-        // 2) пара через різні кастомні сервіси
-        val w = customServices.flatMap { it.characteristics }.firstOrNull(::isTx)
-        val n = customServices.flatMap { it.characteristics }.firstOrNull(::isRx)
-        if (w != null && n != null) return w to n
-        // 3) останній шанс — будь-які сервіси
-        val wAny = g.services.flatMap { it.characteristics }.firstOrNull(::isTx)
-        val nAny = g.services.flatMap { it.characteristics }.firstOrNull(::isRx)
-        if (wAny != null && nAny != null) return wAny to nAny
-        return null
     }
 
-    private suspend fun enableNotifications(g: BluetoothGatt) {
-        val n = notifyChar ?: throw IllegalStateException("notify-характеристика не знайдена")
-        g.setCharacteristicNotification(n, true)
-        val cccd = n.getDescriptor(UUID_CCCD) ?: throw IllegalStateException("CCCD не знайдено")
-        val useIndication = n.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0 &&
-            n.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0
+    private suspend fun enableIndications(characteristic: BluetoothGattCharacteristic) {
+        gatt?.setCharacteristicNotification(characteristic, true)
+        val cccd = characteristic.getDescriptor(UUID_CCCD)
+            ?: throw IllegalStateException("CCCD не знайдено для ${characteristic.uuid}")
         suspendCancellableCoroutine { cont ->
             descriptorContinuation.set(cont)
             @Suppress("DEPRECATION")
-            cccd.value = if (useIndication) {
-                log("Канал: indications (CCCD=0002)")
-                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            } else {
-                log("Канал: notifications (CCCD=0001)")
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            }
+            cccd.value = BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
             @Suppress("DEPRECATION")
-            val ok = g.writeDescriptor(cccd)
+            val ok = gatt?.writeDescriptor(cccd) ?: false
             if (!ok && cont.isActive) {
                 descriptorContinuation.compareAndSet(cont, null)
                 cont.resumeWithException(IllegalStateException("writeDescriptor(CCCD) відхилено"))
             }
         }
+        log("Індикації увімкнено: ${characteristic.uuid}")
     }
 
-    suspend fun sendReceive(frame: ByteArray, timeoutMs: Long = FRAME_TIMEOUT_MS): ByteArray {
-        val key = sessionKey
-        val payload = if (key != null) encrypt(key, frame) else frame
-        log("▶ TX ${frame.size} Б: " + frame.joinToString(" ") { String.format("%02X", it) }.take(120))
-        rxBuffer.reset()
-        writeChunks(withLengthPrefix(payload))
-        val response = withTimeoutOrNull(timeoutMs) {
+    /** credits notification: байт = кількість кредитів від тахографа; 0xFF = канал закрито. */
+    private fun handleCredits(value: ByteArray) {
+        if (value.isEmpty()) return
+        val credit = value[0].toInt() and 0xFF
+        if (credit == 0xFF) {
+            peerClosed = true
+            log("Тахограф закрив flow-control (0xFF)")
+            failPending("Тахограф закрив flow-control")
+            grantCreditWaiters(0, "Тахограф закрив flow-control")
+            return
+        }
+        if (credit == 0) return
+        log("◀ кредити від тахографа: $credit")
+        grantCreditWaiters(credit, null)
+    }
+
+    private fun grantCreditWaiters(count: Int, errorMessage: String?) {
+        synchronized(creditLock) {
+            if (errorMessage != null) {
+                serverCredits = 0
+            } else {
+                serverCredits += count
+            }
+        }
+        if (errorMessage != null) {
+            while (true) {
+                val w = creditWaiters.poll() ?: break
+                if (w.isActive) w.resumeWithException(IllegalStateException(errorMessage))
+            }
+            return
+        }
+        while (true) {
+            synchronized(creditLock) {
+                if (serverCredits <= 0) return
+            }
+            val w = creditWaiters.poll() ?: return
+            synchronized(creditLock) { serverCredits -= 1 }
+            if (w.isActive) w.resume(Unit)
+        }
+    }
+
+    private suspend fun consumeServerCredit() {
+        if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+        synchronized(creditLock) {
+            if (serverCredits > 0) {
+                serverCredits -= 1
+                return
+            }
+        }
+        withTimeoutOrNull(CREDIT_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                creditWaiters.add(cont)
+                cont.invokeOnCancellation { creditWaiters.remove(cont) }
+            }
+        } ?: run {
+            creditWaiters.removeIf { c -> !c.isActive }
+            throw IllegalStateException("Таймаут server-кредиту")
+        }
+    }
+
+    /** FIFO notification: пакет ITS → асемблер → одержувач повідомлення; віддаємо кредит назад. */
+    private fun handleFifo(value: ByteArray) {
+        scope.launch {
+            try {
+                writeOne(byteArrayOf(1))
+            } catch (_: Exception) {
+            }
+        }
+        log("◀ FIFO ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
+        val assembled = itsAssembler.push(value)
+        when (assembled) {
+            is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Pending -> {}
+            is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Invalid -> {
+                log("ITS: некоректний фрагмент (${assembled.reason})")
+            }
+            is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Complete -> {
+                val message = assembled.message
+                log("DDP-повідомлення зібрано (${message.size} Б)")
+                pendingRx.getAndSet(null)?.let { c ->
+                    if (c.isActive) c.resume(message)
+                }
+            }
+        }
+    }
+
+    /**
+     * Надсилає DDP-команду та очікує відповідне DDP-повідомлення.
+     * Повертає null за таймаутом.
+     */
+    suspend fun sendSimple(
+        message: ByteArray,
+        requestSid: Int,
+        trep: Int? = null,
+        timeoutMs: Long = REQUEST_TIMEOUT_MS,
+        deadlineMs: Long = COMMAND_DEADLINE_MS
+    ): com.mistral.tacho.tacho.Ddp.Classified? {
+        messageHandler?.let { throw IllegalStateException("Паралельний DDP-запит не дозволено") }
+        val deadline = System.currentTimeMillis() + deadlineMs
+        while (true) {
+            if (System.currentTimeMillis() > deadline) throw IllegalStateException("COMMAND_DEADLINE_TIMEOUT")
+            if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+            val response = withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine<ByteArray> { cont ->
+                    pendingRx.set(cont)
+                    cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
+                }
+            }
+            if (response == null) return null
+            val classified = com.mistral.tacho.tacho.Ddp.classify(response, requestSid, trep)
+            if (!classified.valid) throw IllegalStateException("DDP invalid: ${classified.reason}")
+            if (!classified.matches) continue
+            return classified
+        }
+    }
+
+    /** Очікує будь-яке DDP-повідомлення (без прив'язки до SID). */
+    suspend fun awaitMessage(timeoutMs: Long = CARD_IDLE_TIMEOUT_MS): ByteArray? {
+        return withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<ByteArray> { cont ->
                 pendingRx.set(cont)
                 cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
             }
-        } ?: run {
-            pendingRx.getAndSet(null)
-            throw IllegalStateException("Таймаут відповіді тахографа")
         }
-        return if (key != null) decrypt(key, response) else response
     }
 
-    private fun withLengthPrefix(payload: ByteArray): ByteArray {
-        val out = ByteArray(payload.size + 2)
-        out[0] = ((payload.size ushr 8) and 0xFF).toByte()
-        out[1] = (payload.size and 0xFF).toByte()
-        System.arraycopy(payload, 0, out, 2, payload.size)
-        return out
-    }
-
-    private suspend fun writeChunks(data: ByteArray) {
-        val chunkSize = currentMtu - 3
-        var offset = 0
-        while (offset < data.size) {
-            val len = minOf(chunkSize, data.size - offset)
-            writeOne(data.copyOfRange(offset, offset + len))
-            offset += len
-        }
+    /** Записує повідомлення у FIFO: чекає кредит, потім [0x01,0x01,…DDP]. */
+    suspend fun sendApp(ddpMessage: ByteArray) {
+        if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+        consumeServerCredit()
+        val frame = ByteArray(ddpMessage.size + 2)
+        frame[0] = 1
+        frame[1] = 1
+        System.arraycopy(ddpMessage, 0, frame, 2, ddpMessage.size)
+        writeOne(frame)
     }
 
     private suspend fun writeOne(chunk: ByteArray) {
         val g = gatt ?: throw IllegalStateException("Немає з'єднання")
-        val c = writeChar ?: throw IllegalStateException("write-характеристика не знайдена")
-        suspendCancellableCoroutine { cont ->
-            writeQueue.add(cont)
-            @Suppress("DEPRECATION")
-            c.value = chunk
-            @Suppress("DEPRECATION")
-            val ok = g.writeCharacteristic(c)
-            if (!ok && cont.isActive) {
-                writeQueue.remove(cont)
-                cont.resumeWithException(IllegalStateException("writeCharacteristic відхилено"))
+        val c = fifoChar ?: throw IllegalStateException("FIFO-характеристика не знайдена")
+        writeMutex.withLock {
+            suspendCancellableCoroutine { cont ->
+                writeQueue.add(cont)
+                @Suppress("DEPRECATION")
+                c.value = chunk
+                @Suppress("DEPRECATION")
+                val ok = g.writeCharacteristic(c)
+                if (!ok && cont.isActive) {
+                    writeQueue.remove(cont)
+                    cont.resumeWithException(IllegalStateException("writeCharacteristic відхилено"))
+                }
             }
-        }
-    }
-
-    private fun tryDeliverFrame() {
-        val buf = rxBuffer.toByteArray()
-        if (buf.size < 2) return
-        val expected = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
-        if (expected == 0 || expected > MAX_FRAME) {
-            log("Кадр некоректної довжини ($expected), буфер скинуто")
-            rxBuffer.reset()
-            return
-        }
-        if (buf.size < expected + 2) return
-        val frame = buf.copyOfRange(2, expected + 2)
-        rxBuffer.reset()
-        if (buf.size > expected + 2) {
-            rxBuffer.write(buf, expected + 2, buf.size - expected - 2)
-        }
-        val cont = pendingRx.getAndSet(null)
-        if (cont != null && cont.isActive) {
-            cont.resume(frame)
         }
     }
 
@@ -437,35 +505,7 @@ class TachographLink(context: Context) {
             val c = writeQueue.poll() ?: break
             if (c.isActive) c.resumeWithException(IllegalStateException(message))
         }
-    }
-
-    fun setPlainMode() {
-        sessionKey = null
-    }
-
-    fun setSessionKey(key: ByteArray) {
-        require(key.size == 16 || key.size == 24 || key.size == 32) { "Некоректний ключ сесії" }
-        sessionKey = SecretKeySpec(key, "AES")
-        log("Канал переведено в захищений режим (AES)")
-    }
-
-    private fun encrypt(key: SecretKeySpec, plain: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        val iv = ByteArray(16)
-        SecureRandom().nextBytes(iv)
-        cipher.init(Cipher.ENCRYPT_MODE, key, IvParameterSpec(iv))
-        val ct = cipher.doFinal(plain)
-        val out = ByteArray(16 + ct.size)
-        System.arraycopy(iv, 0, out, 0, 16)
-        System.arraycopy(ct, 0, out, 16, ct.size)
-        return out
-    }
-
-    private fun decrypt(key: SecretKeySpec, data: ByteArray): ByteArray {
-        if (data.size < 32) throw IllegalStateException("Занадто короткий зашифрований кадр")
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.DECRYPT_MODE, key, IvParameterSpec(data.copyOfRange(0, 16)))
-        return cipher.doFinal(data, 16, data.size - 16)
+        messageHandler = null
     }
 
     fun disconnect() {
@@ -476,18 +516,25 @@ class TachographLink(context: Context) {
         }
         gatt = null
         connectedDevice = null
-        sessionKey = null
+        peerClosed = false
         failPending("Відключено")
+        grantCreditWaiters(0, "Відключено")
         log("Відключено користувачем")
     }
 
     companion object {
+        val UUID_DOWNLOAD_SERVICE: UUID = UUID.fromString("eef90782-55dd-4388-b80b-695aba7a69b5")
+        val UUID_FIFO: UUID = UUID.fromString("29d3a479-1592-47df-80a4-afa742d369bb")
+        val UUID_CREDITS: UUID = UUID.fromString("db9c4128-bff3-41fe-a306-fb6f9a8aeb2d")
         private val UUID_CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
         private const val SCAN_DURATION_MS = 12_000L
         private const val BOND_TIMEOUT_MS = 60_000L
         private const val MTU_REQUEST = 517
-        private const val DEFAULT_MTU = 23
-        private const val FRAME_TIMEOUT_MS = 8_000L
-        private const val MAX_FRAME = 0xFFFF
+        private const val REQUEST_TIMEOUT_MS = 7_000L
+        private const val COMMAND_DEADLINE_MS = 90_000L
+        private const val CREDIT_TIMEOUT_MS = 7_000L
+        private const val CARD_IDLE_TIMEOUT_MS = 60_000L
+        private const val FIRST_PACKET_TIMEOUT_MS = 90_000L
     }
 }

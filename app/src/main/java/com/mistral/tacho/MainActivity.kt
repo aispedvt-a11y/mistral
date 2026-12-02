@@ -17,15 +17,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
-import com.mistral.tacho.tacho.CardDataParser
 import com.mistral.tacho.tacho.CardReader
-import com.mistral.tacho.tacho.DrivingTimeCalculator
+import com.mistral.tacho.tacho.Ddp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,13 +31,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var devicesAdapter: ArrayAdapter<String>
     private var selectedDevice: BluetoothDevice? = null
 
-    private var cardFiles: Map<Int, ByteArray> = emptyMap()
-    private var lastParsed: CardDataParser.Parsed? = null
-    private var sessionStartMs: Long = 0
+    private var cardPayload: ByteArray? = null
 
     private lateinit var statusText: TextView
-    private lateinit var modeText: TextView
-    private lateinit var timeText: TextView
     private lateinit var logText: TextView
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
@@ -69,8 +61,6 @@ class MainActivity : AppCompatActivity() {
         link.logger = TachographLink.Logger { msg -> runOnUiThread { appendLog(msg) } }
 
         statusText = findViewById(R.id.statusText)
-        modeText = findViewById(R.id.modeText)
-        timeText = findViewById(R.id.timeText)
         logText = findViewById(R.id.logText)
         scanButton = findViewById(R.id.scanButton)
         connectButton = findViewById(R.id.connectButton)
@@ -172,53 +162,28 @@ class MainActivity : AppCompatActivity() {
         readCardButton.isEnabled = false
         lifecycleScope.launch {
             try {
-                // Діагностична проба: надсилаємо нульовий кадр і логуємо "сирий" hex-відповідь,
-                // щоб за журналом звірити реальний протокол обміну з тахографом.
-                appendLog("Діагностична проба обміну (0x00)…")
-                val probe = link.sendReceive(byteArrayOf(0x00), 6_000L)
-                appendLog("Проба: відповідь ${probe.size} Б — " +
-                    probe.joinToString(" ") { String.format("%02X", it) }.take(64))
-                val dump = CardReader(link).readDriverCard { msg -> runOnUiThread { appendLog(msg) } }
-                cardFiles = dump.files
-                val parsed = CardDataParser.parse(dump.files)
-                lastParsed = parsed
-                sessionStartMs = System.currentTimeMillis()
-                showState(parsed)
+                val transfer = CardReader(link).downloadDriverCard { msg -> runOnUiThread { appendLog(msg) } }
+                cardPayload = transfer.payload
+                appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
+                statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
             } catch (e: Exception) {
                 appendLog("Помилка зчитування: ${e.message}")
+                statusText.text = "Помилка зчитування"
             }
             updateUiState()
         }
     }
 
-    private fun showState(parsed: CardDataParser.Parsed) {
-        modeText.text = "Режим роботи: ${parsed.currentActivity.label}"
-        val remaining = DrivingTimeCalculator.remaining(
-            dailyDrivingSoFarMinutes = parsed.dailyDrivingMinutes,
-            weeklyDrivingSoFarMinutes = parsed.dailyDrivingMinutes,
-            minutesSinceLastBreak = 0,
-            spanMinutes = DrivingTimeCalculator.minutesOf(System.currentTimeMillis() - sessionStartMs)
-        )
-        timeText.text = buildString {
-            append("Залишок часу:\n")
-            append("• добове керування (9 год): ${DrivingTimeCalculator.formatMinutes(remaining.dailyDrivingLeftMinutes)}\n")
-            append("• тижневе керування (56 год): ${DrivingTimeCalculator.formatMinutes(remaining.weeklyDrivingLeftMinutes)}\n")
-            append("• до перерви (4:30): ${DrivingTimeCalculator.formatMinutes(remaining.untilBreakMinutes)}\n")
-            append("• до добового відпочинку (13 год): ${DrivingTimeCalculator.formatMinutes(remaining.untilDailyRestMinutes)}")
-        }
-        appendLog("Картка: ${parsed.holderName}, № ${parsed.cardNumber}, дійсна до ${parsed.cardValidUntil}")
-    }
-
     private fun exportDdd() {
-        if (cardFiles.isEmpty()) {
+        val payload = cardPayload
+        if (payload == null) {
             Toast.makeText(this, "Немає зчитаних даних", Toast.LENGTH_SHORT).show()
             return
         }
         lifecycleScope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) { DddExporter.build(cardFiles) }
-                val path = withContext(Dispatchers.IO) { DddExporter.save(applicationContext, bytes) }
-                appendLog("Експортовано: $path (${bytes.size} Б)")
+                val path = withContext(Dispatchers.IO) { DddExporter.save(applicationContext, payload) }
+                appendLog("Експортовано: $path (${payload.size} Б)")
                 Toast.makeText(this@MainActivity, "Файл збережено: $path", Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 appendLog("Помилка експорту: ${e.message}")
@@ -230,22 +195,15 @@ class MainActivity : AppCompatActivity() {
         val connected = link.isConnected
         connectButton.isEnabled = !connected && selectedDevice != null
         readCardButton.isEnabled = connected
-        exportButton.isEnabled = cardFiles.isNotEmpty()
+        exportButton.isEnabled = cardPayload != null
         disconnectButton.isEnabled = connected
-        if (!connected) statusText.text = getString(R.string.status_idle)
+        scanButton.isEnabled = !connected
     }
 
     private fun appendLog(message: String) {
-        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        logBuilder.append('[').append(stamp).append("] ").append(message).append('\n')
-        if (logBuilder.length > 16_000) {
-            logBuilder.delete(0, logBuilder.length - 8_000)
-        }
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+        logBuilder.append("[").append(stamp).append("] ").append(message).append('\n')
         logText.text = logBuilder.toString()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        link.disconnect()
     }
 }

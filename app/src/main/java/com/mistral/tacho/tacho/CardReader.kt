@@ -2,73 +2,107 @@ package com.mistral.tacho.tacho
 
 import com.mistral.tacho.ble.TachographLink
 
+/**
+ * Завантаження даних картки водія (слот 1) з тахографа через DDP-сесію:
+ * StartCommunication → StartDiagnosticSession → RequestUpload →
+ * Transfer (TREP 06, з ACK) → TransferExit → StopCommunication.
+ */
 class CardReader(private val link: TachographLink) {
 
-    data class CardDump(val files: Map<Int, ByteArray>)
-
-    suspend fun readDriverCard(onProgress: (String) -> Unit = {}): CardDump {
-        val files = LinkedHashMap<Int, ByteArray>()
-        for ((fid, name) in DRIVER_FILES) {
-            onProgress("Читаю $name (${fidHex(fid)})…")
-            val data = readFile(fid)
-            files[fid] = data
-            onProgress("$name: ${data.size} Б")
-        }
-        return CardDump(files)
-    }
-
-    private suspend fun readFile(fid: Int): ByteArray {
-        selectFile(fid)
-        val out = java.io.ByteArrayOutputStream()
-        var record = 1
-        val seen = HashSet<ByteArray>()
-        while (record <= MAX_RECORDS) {
-            val response = link.sendReceive(readRecordApdu(record))
-            if (response.size < 2) break
-            val sw = ((response[response.size - 2].toInt() and 0xFF) shl 8) or
-                (response[response.size - 1].toInt() and 0xFF)
-            if (sw != SW_OK) break
-            val data = response.copyOfRange(0, response.size - 2)
-            if (data.isEmpty()) break
-            if (!seen.add(data)) break
-            out.write(data)
-            record++
-        }
-        return out.toByteArray()
-    }
-
-    private suspend fun selectFile(fid: Int) {
-        val response = link.sendReceive(selectApdu(fid))
-        checkSw(response, "SELECT ${fidHex(fid)}")
-    }
-
-    private fun checkSw(response: ByteArray, what: String) {
-        if (response.size < 2) throw IllegalStateException("$what: порожня відповідь")
-        val sw = ((response[response.size - 2].toInt() and 0xFF) shl 8) or
-            (response[response.size - 1].toInt() and 0xFF)
-        if (sw != SW_OK) throw IllegalStateException("$what: статус SW=${sw.toString(16)}")
-    }
-
-    private fun selectApdu(fid: Int): ByteArray =
-        byteArrayOf(0x00, 0xA4.toByte(), 0x02, 0x0C, (fid ushr 8).toByte(), (fid and 0xFF).toByte())
-
-    private fun readRecordApdu(record: Int): ByteArray =
-        byteArrayOf(0x00, 0xB2.toByte(), record.toByte(), 0x04, 0x00)
-
     companion object {
-        const val SW_OK = 0x9000
-        const val MAX_RECORDS = 256
+        private const val FIRST_PACKET_TIMEOUT_MS = 90_000L
+    }
 
-        val DRIVER_FILES: List<Pair<Int, String>> = listOf(
-            0x0521 to "EFidentification",
-            0x0522 to "EFdrivinglicenceinfo",
-            0x0523 to "EFcurrentusage",
-            0x0524 to "EFplaces",
-            0x0525 to "EFvehicles",
-            0x0526 to "EFplacesday",
-            0x0527 to "EFvehiclesdays"
-        )
+    data class CardTransfer(val payload: ByteArray, val submessages: Int, val tlvObjects: Int)
 
-        fun fidHex(fid: Int) = fid.toString(16).padStart(4, '0')
+    suspend fun downloadDriverCard(onProgress: (String) -> Unit = {}): CardTransfer {
+        onProgress("Крок 1/6: StartCommunication…")
+        val start = requirePositive("StartCommunication", link.sendSimple(Ddp.START_COMMUNICATION, 0x81), 0x81)
+        val startParams = start.data
+        if (!(startParams.size >= 3 &&
+                (startParams[0].toInt() and 0xFF) == 0xC1 &&
+                (startParams[1].toInt() and 0xFF) == 0xEA &&
+                (startParams[2].toInt() and 0xFF) == 0x8F)
+        ) {
+            throw IllegalStateException("StartCommunication: параметри не C1 EA 8F")
+        }
+
+        onProgress("Крок 2/6: діагностична сесія…")
+        val session = requirePositive("StartDiagnosticSession", link.sendSimple(Ddp.START_DIAGNOSTIC_SESSION, 0x10), 0x10)
+        if (!(session.data.size >= 2 &&
+                (session.data[0].toInt() and 0xFF) == 0x50 &&
+                (session.data[1].toInt() and 0xFF) == 0x81)
+        ) {
+            throw IllegalStateException("StartDiagnosticSession: параметр не 81")
+        }
+
+        onProgress("Крок 3/6: запит на завантаження…")
+        val upload = requirePositive("RequestUpload", link.sendSimple(Ddp.REQUEST_UPLOAD, 0x35), 0x35)
+        if (!(upload.data.size >= 3 &&
+                (upload.data[0].toInt() and 0xFF) == 0x75 &&
+                (upload.data[1].toInt() and 0xFF) == 0x00 &&
+                (upload.data[2].toInt() and 0xFF) == 0xFF)
+        ) {
+            throw IllegalStateException("RequestUpload: параметри не 75 00 FF")
+        }
+
+        onProgress("Крок 4/6: передача даних картки (слот 1)…")
+        val transfer = receiveCardTransfer(onProgress)
+
+        onProgress("Крок 5/6: завершення передачі…")
+        requirePositive("TransferExit", link.sendSimple(Ddp.TRANSFER_EXIT, 0x37), 0x37)
+
+        onProgress("Крок 6/6: закриття каналу…")
+        requirePositive("StopCommunication", link.sendSimple(Ddp.STOP_COMMUNICATION, 0x82), 0x82)
+
+        val tlv = Ddp.validateTlv(transfer.payload)
+        if (!tlv.valid) {
+            throw IllegalStateException("TLV-валідація даних картки не пройшла: ${tlv.reason}")
+        }
+        return CardTransfer(transfer.payload, transfer.submessages, tlv.count)
+    }
+
+    private suspend fun receiveCardTransfer(onProgress: (String) -> Unit): Ddp.CardAssembler.PushResult.Complete {
+        val assembler = Ddp.CardAssembler()
+        var lastProgress = 0
+        var firstPacket = true
+        while (true) {
+            val message = if (firstPacket) {
+                val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
+                    ?: throw IllegalStateException("Передача картки: FIRST_PACKET_TIMEOUT")
+                firstPacket = false
+                m
+            } else {
+                link.awaitMessage()
+            }
+            val result = assembler.push(message ?: throw IllegalStateException("Передача картки: TIMEOUT"))
+            when (result) {
+                is Ddp.CardAssembler.PushResult.Ignored -> {}
+                is Ddp.CardAssembler.PushResult.Pending -> {}
+                is Ddp.CardAssembler.PushResult.Error -> throw IllegalStateException("Передача картки: ${result.reason}")
+                is Ddp.CardAssembler.PushResult.Continue -> {
+                    if (result.submessages != lastProgress && result.submessages % 20 == 0) {
+                        onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
+                        lastProgress = result.submessages
+                    }
+                    link.sendApp(result.nextAck)
+                }
+                is Ddp.CardAssembler.PushResult.Complete -> {
+                    onProgress("Отримано ${result.submessages} блоків, ${result.total} Б — завершено")
+                    return result
+                }
+            }
+        }
+    }
+
+    private fun requirePositive(label: String, result: Ddp.Classified?, requestSid: Int): Ddp.Classified {
+        if (result == null) throw IllegalStateException("$label: TIMEOUT")
+        if (result.negative) {
+            throw IllegalStateException(
+                "$label: NRC 0x" + (result.nrc ?: 0).toString(16).padStart(2, '0').uppercase()
+            )
+        }
+        if (!result.positive) throw IllegalStateException("$label: неочікувана відповідь")
+        return result
     }
 }

@@ -5,25 +5,13 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.mistral.tacho.tacho.CardReader
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Зберігає зчитані дані картки (payload DDP-передачі) у файл .ddd. */
 object DddExporter {
-
-    fun build(files: Map<Int, ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
-        for ((fid, name) in CardReader.DRIVER_FILES) {
-            val content = files[fid] ?: continue
-            out.write(byteArrayOf((fid ushr 8).toByte(), (fid and 0xFF).toByte()))
-            out.write(byteArrayOf(((content.size ushr 8) and 0xFF).toByte(), (content.size and 0xFF).toByte()))
-            out.write(content)
-        }
-        return out.toByteArray()
-    }
 
     suspend fun save(context: Context, content: ByteArray): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
