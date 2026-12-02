@@ -324,10 +324,8 @@ class TachographLink(context: Context) {
                 try {
                     enableIndications(creditsChar!!)
                     enableIndications(fifoChar!!)
-                    synchronized(receiveWindowLock) { receiveWindow = 0 }
-                    writeCredit(creditWindow)
-                    synchronized(receiveWindowLock) { receiveWindow = creditWindow }
-                    log("Flow-control відкрито (вікно кредитів $creditWindow)")
+                    writeCredit(1)
+                    log("Flow-control відкрито (початковий кредит 1)")
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) c.resume(g)
                     }
@@ -471,25 +469,12 @@ class TachographLink(context: Context) {
 
     /** FIFO notification: пакет ITS → асемблер → одержувач повідомлення; віддаємо кредит назад. */
     private fun handleFifo(value: ByteArray) {
-        // Кредитне вікно (як у перевірених реалізаціях): поповнюємо одразу на кілька
-        // пакетів, коли вікно спорожніє — це у декілька разів менше GATT-записів.
-        var topUp = 0
-        synchronized(receiveWindowLock) {
-            if (receiveWindow > 0) receiveWindow--
-            if (receiveWindow <= creditLowWater && creditTopUpPending.compareAndSet(false, true)) {
-                topUp = creditWindow - receiveWindow
-            }
-        }
-        if (topUp > 0) {
-            scope.launch {
-                try {
-                    writeCredit(topUp)
-                    synchronized(receiveWindowLock) { receiveWindow += topUp }
-                    log("◀ кредити тахографу: $topUp (вікно=$receiveWindow)")
-                } catch (_: Exception) {
-                } finally {
-                    creditTopUpPending.set(false)
-                }
+        // Кредит 1 на пакет: DTCO-KN 7631K зриває передачу, коли отримує кредит >1
+        // посеред потоку (3 з 3 обривів стались одразу після поповнення вікна на 6).
+        scope.launch {
+            try {
+                writeCredit(1)
+            } catch (_: Exception) {
             }
         }
         log("◀ FIFO ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))

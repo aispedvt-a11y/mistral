@@ -113,58 +113,88 @@ class CardReader(private val link: TachographLink) {
     }
 
     private suspend fun receiveCardTransfer(onProgress: (String) -> Unit): Ddp.CardAssembler.PushResult.Complete {
-        val assembler = Ddp.CardAssembler()
-        var lastProgress = 0
-        var firstPacket = true
-        // Регламент (Додаток 7, DDP_011): після позитивної відповіді на RequestUpload IDE
-        // мусить надіслати Transfer Data Request (SID 36, TREP 06 — картка, слот 1) —
-        // саме цей запит запускає передачу даних картки (позитивна відповідь SID 76).
-        onProgress("Запит передачі даних картки (TREP 06, слот 1)…")
-        link.sendApp(Ddp.CARD_SLOT_1)
-        var lastAck: ByteArray? = null
-        var ackTransmissions = 1
-        while (true) {
-            val message = if (firstPacket) {
-                val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
-                    ?: throw IllegalStateException("Передача картки: FIRST_PACKET_TIMEOUT")
-                firstPacket = false
-                m
+        // Картка складається з ДЕКІЛЬКОХ файлів (підтверджено старими робочими реалізаціями):
+        // кожен запит 36 06 <слот> передає один файл (ланцюг підкадрів 76 06), після завершення
+        // ланцюга надсилаємо 36 06 знову — і так до NRC 0x12 («файлів більше немає»).
+        val allChunks = ArrayList<ByteArray>()
+        var totalSubmessages = 0
+        var fileNo = 0
+        var noMoreFiles = false
+        outer@ while (!noMoreFiles) {
+            fileNo++
+            val assembler = Ddp.CardAssembler()
+            var lastAck: ByteArray? = null
+            var ackTransmissions = 1
+            var firstPacket = true
+            var lastProgress = 0
+            if (fileNo == 1) {
+                onProgress("Запит передачі даних картки (TREP 06, слот 1)…")
             } else {
-                val m = link.awaitMessage(SUBMESSAGE_IDLE_TIMEOUT_MS)
-                if (m == null) {
-                    // VU замовк під час передачі (DDP_027): повторюємо останній ACK,
-                    // щоб він дошлав втрачений підкадр або продовжив передачу.
-                    val ack = lastAck
-                    if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
-                        ackTransmissions++
-                        onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
-                        link.sendApp(ack)
-                        continue
-                    }
-                    throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с)")
-                }
-                m
+                onProgress("Запит наступного файлу картки (файл $fileNo)…")
             }
-            val result = assembler.push(message)
-            when (result) {
-                is Ddp.CardAssembler.PushResult.Ignored -> {}
-                is Ddp.CardAssembler.PushResult.Pending -> {}
-                is Ddp.CardAssembler.PushResult.Error -> throw IllegalStateException("Передача картки: ${result.reason}")
-                is Ddp.CardAssembler.PushResult.Continue -> {
-                    if (result.submessages != lastProgress && result.submessages % 20 == 0) {
-                        onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
-                        lastProgress = result.submessages
+            link.sendApp(Ddp.CARD_SLOT_1)
+            while (true) {
+                val message = if (firstPacket) {
+                    val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
+                        ?: throw IllegalStateException("Передача картки: FIRST_PACKET_TIMEOUT (файл $fileNo)")
+                    firstPacket = false
+                    m
+                } else {
+                    val m = link.awaitMessage(SUBMESSAGE_IDLE_TIMEOUT_MS)
+                    if (m == null) {
+                        // VU замовк посеред передачі (DDP_027): повторюємо останній ACK,
+                        // щоб він дошлав втрачений підкадр або продовжив передачу.
+                        val ack = lastAck
+                        if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
+                            ackTransmissions++
+                            onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
+                            link.sendApp(ack)
+                            continue
+                        }
+                        throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с, файл $fileNo, блоків " + assembler.submessagesSoFar() + ")")
                     }
-                    lastAck = result.nextAck
-                    ackTransmissions = 1
-                    link.sendApp(result.nextAck)
+                    m
                 }
-                is Ddp.CardAssembler.PushResult.Complete -> {
-                    onProgress("Отримано ${result.submessages} блоків, ${result.total} Б — завершено")
-                    return result
+                when (val result = assembler.push(message)) {
+                    is Ddp.CardAssembler.PushResult.Ignored -> {}
+                    is Ddp.CardAssembler.PushResult.Pending -> {}
+                    is Ddp.CardAssembler.PushResult.Error -> {
+                        if (result.reason.contains("NRC 0x12")) {
+                            if (allChunks.isEmpty()) {
+                                throw IllegalStateException("Передача картки: NRC 0x12 — тахограф повідомив, що даних картки немає (перевірте, що картка вставлена у слот 1)")
+                            }
+                            noMoreFiles = true
+                            onProgress("Файлів більше немає (NRC 0x12) — передачу завершено")
+                            break@outer
+                        }
+                        throw IllegalStateException("Передача картки: ${result.reason}")
+                    }
+                    is Ddp.CardAssembler.PushResult.Continue -> {
+                        if (result.submessages != lastProgress && result.submessages % 20 == 0) {
+                            onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
+                            lastProgress = result.submessages
+                        }
+                        lastAck = result.nextAck
+                        ackTransmissions = 1
+                        link.sendApp(result.nextAck)
+                    }
+                    is Ddp.CardAssembler.PushResult.Complete -> {
+                        allChunks.add(result.payload)
+                        totalSubmessages += result.submessages
+                        onProgress("Файл $fileNo зчитано: ${result.payload.size} Б, блоків ${result.submessages}")
+                        break
+                    }
                 }
             }
         }
+        val merged = ByteArray(allChunks.sumOf { it.size })
+        var off = 0
+        for (c in allChunks) {
+            System.arraycopy(c, 0, merged, off, c.size)
+            off += c.size
+        }
+        onProgress("Всього зчитано $totalSubmessages блоків, ${merged.size} Б")
+        return Ddp.CardAssembler.PushResult.Complete(totalSubmessages, merged.size, merged)
     }
 
     /**

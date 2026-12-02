@@ -165,6 +165,9 @@ object Ddp {
             data class Complete(val submessages: Int, val total: Int, val payload: ByteArray) : PushResult()
         }
 
+        /** Кількість підкадрів, зібраних у поточному ланцюзі (для діагностики таймаутів). */
+        fun submessagesSoFar(): Int = submessages
+
         @Synchronized
         fun push(message: ByteArray): PushResult {
             if (done) return PushResult.Error("передача вже завершена")
