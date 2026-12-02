@@ -121,9 +121,12 @@ class MainActivity : AppCompatActivity() {
         link.startScan(
             onFound = { device ->
                 runOnUiThread {
-                    devices.add(device)
-                    deviceLabels.add("${device.name ?: "(без назви)"} [${device.address}]")
-                    devicesAdapter.notifyDataSetChanged()
+                    val name = device.name ?: ""
+                    if (isCompatibleTachograph(name, device.address)) {
+                        devices.add(device)
+                        deviceLabels.add("$name [${device.address}]")
+                        devicesAdapter.notifyDataSetChanged()
+                    }
                 }
             },
             onDone = {
@@ -133,6 +136,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    /** Показуємо в списку лише ймовірно сумісні тахографи. */
+    private fun isCompatibleTachograph(name: String, address: String): Boolean {
+        if (name.isBlank()) return false
+        val n = name.trim().uppercase()
+        val keywords = listOf("DTCO", "STONERIDGE", "SMARTER", "TACHO", "VDO")
+        return keywords.any { n.contains(it) }
     }
 
     private fun hasAllBlePermissions(): Boolean =

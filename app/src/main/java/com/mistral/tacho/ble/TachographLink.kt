@@ -61,6 +61,7 @@ class TachographLink(context: Context) {
     private val rxBuffer = java.io.ByteArrayOutputStream()
     private val writeQueue = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
     private val writeMutex = Mutex()
+    private val initStarted = AtomicReference<Boolean>(false)
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
@@ -187,21 +188,33 @@ class TachographLink(context: Context) {
         ensureBonded(device)
         log("Підключення до ${device.name ?: device.address}…")
         peerClosed = false
-        val connected = suspendCancellableCoroutine { cont ->
-            val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-            if (newGatt == null) {
-                cont.resumeWithException(IllegalStateException("connectGatt відхилено"))
-                return@suspendCancellableCoroutine
+        initStarted.set(false)
+        try {
+            val connected = suspendCancellableCoroutine { cont ->
+                val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+                if (newGatt == null) {
+                    cont.resumeWithException(IllegalStateException("connectGatt відхилено"))
+                    return@suspendCancellableCoroutine
+                }
+                connectContinuation.set(cont)
+                cont.invokeOnCancellation {
+                    connectContinuation.compareAndSet(cont, null)
+                    newGatt.disconnect()
+                }
+                gatt = newGatt
+                connectedDevice = device
             }
-            connectContinuation.set(cont)
-            cont.invokeOnCancellation {
-                connectContinuation.compareAndSet(cont, null)
-                newGatt.disconnect()
+            gatt = connected
+        } catch (e: Exception) {
+            // закриваємо півмережевий GATT, інакше його колбеки продовжать жити
+            try {
+                gatt?.close()
+            } catch (_: Exception) {
             }
-            gatt = newGatt
-            connectedDevice = device
+            gatt = null
+            connectedDevice = null
+            throw e
         }
-        gatt = connected
         log("Готово: канал встановлено, можна зчитувати картку.")
     }
 
@@ -256,17 +269,19 @@ class TachographLink(context: Context) {
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             log("MTU = $mtu (status=$status)")
+            // Тахограф може сам ініціювати MTU-обмін — ініціалізуємо канал лише один раз.
+            if (!initStarted.compareAndSet(false, true)) return
             scope.launch {
                 try {
                     enableIndications(creditsChar!!)
                     enableIndications(fifoChar!!)
-                    writeOne(byteArrayOf(1))
+                    writeCredit(1)
                     log("Flow-control відкрито (початковий кредит 1)")
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) c.resume(g)
                     }
                 } catch (e: Exception) {
-                    failConnect("Помилка ініціалізації каналу: ${e.message}")
+                    failConnect("Помилка ініціалізації каналу: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
         }
@@ -407,7 +422,7 @@ class TachographLink(context: Context) {
     private fun handleFifo(value: ByteArray) {
         scope.launch {
             try {
-                writeOne(byteArrayOf(1))
+                writeCredit(1)
             } catch (_: Exception) {
             }
         }
@@ -476,12 +491,18 @@ class TachographLink(context: Context) {
         frame[0] = 1
         frame[1] = 1
         System.arraycopy(ddpMessage, 0, frame, 2, ddpMessage.size)
-        writeOne(frame)
+        log("▶ TX DDP ${ddpMessage.size} Б: " + ddpMessage.joinToString(" ") { String.format("%02X", it) })
+        writeTo(fifoChar, frame)
     }
 
-    private suspend fun writeOne(chunk: ByteArray) {
+    /** Кредит для тахографа пишеться строго у характеристику Credits. */
+    private suspend fun writeCredit(count: Int) {
+        writeTo(creditsChar, byteArrayOf(count.toByte()))
+    }
+
+    private suspend fun writeTo(target: BluetoothGattCharacteristic?, chunk: ByteArray) {
         val g = gatt ?: throw IllegalStateException("Немає з'єднання")
-        val c = fifoChar ?: throw IllegalStateException("FIFO-характеристика не знайдена")
+        val c = target ?: throw IllegalStateException("характеристика не знайдена")
         writeMutex.withLock {
             suspendCancellableCoroutine { cont ->
                 writeQueue.add(cont)
