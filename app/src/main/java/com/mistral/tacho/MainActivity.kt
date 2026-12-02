@@ -18,8 +18,10 @@ import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
 import com.mistral.tacho.tacho.CardReader
-import com.mistral.tacho.tacho.Ddp
+import com.mistral.tacho.tacho.LiveReader
+import com.mistral.tacho.tacho.Uds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,6 +36,8 @@ class MainActivity : AppCompatActivity() {
     private var cardPayload: ByteArray? = null
 
     private lateinit var statusText: TextView
+    private lateinit var modeText: TextView
+    private lateinit var timeText: TextView
     private lateinit var logText: TextView
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
@@ -52,6 +56,10 @@ class MainActivity : AppCompatActivity() {
 
     private val logBuilder = StringBuilder()
 
+    companion object {
+        private const val LIVE_TO_DOWNLOAD_SETTLE_MS = 5_000L
+    }
+
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +69,8 @@ class MainActivity : AppCompatActivity() {
         link.logger = TachographLink.Logger { msg -> runOnUiThread { appendLog(msg) } }
 
         statusText = findViewById(R.id.statusText)
+        modeText = findViewById(R.id.modeText)
+        timeText = findViewById(R.id.timeText)
         logText = findViewById(R.id.logText)
         scanButton = findViewById(R.id.scanButton)
         connectButton = findViewById(R.id.connectButton)
@@ -158,21 +168,55 @@ class MainActivity : AppCompatActivity() {
         connectButton.isEnabled = false
         lifecycleScope.launch {
             try {
-                link.connect(device)
+                // Крок 1 (обов'язковий за польовим еталоном): LIVE-сесія через
+                // сервіс Diagnostics — TesterPresent, нерухомість, стан водія.
+                link.connect(device, TachographLink.Channel.DIAGNOSTICS)
                 statusText.text = "Підключено: ${link.connectedName}"
+                val live = LiveReader(link).readLiveState { msg -> runOnUiThread { appendLog(msg) } }
+                modeText.text = "Режим: ${Uds.activityLabel(live.activity ?: "unknown")}"
+                timeText.text = buildString {
+                    live.continuousMinutes?.let { append("безперервне водіння: ").append(it).append(" хв  ") }
+                    live.breakMinutes?.let { append("перерва: ").append(it).append(" хв\n") }
+                    live.dailyMinutes?.let { append("денне водіння: ").append(it).append(" хв  ") }
+                    live.weeklyMinutes?.let { append("тижневе: ").append(it).append(" хв") }
+                }.ifBlank { "Дані стану недоступні" }
+                appendLog("LIVE: режим ${Uds.activityLabel(live.activity ?: "unknown")}, " +
+                    "безперервне=${live.continuousMinutes ?: "?"} хв, перерва=${live.breakMinutes ?: "?"} хв, " +
+                    "день=${live.dailyMinutes ?: "?"} хв, тиждень=${live.weeklyMinutes ?: "?"} хв")
             } catch (e: Exception) {
                 appendLog("Помилка підключення: ${e.message}")
                 statusText.text = getString(R.string.status_idle)
+                link.disconnectQuietly()
             }
             updateUiState()
         }
     }
 
     private fun readCard() {
+        val device = selectedDevice
+        if (device == null) {
+            appendLog("Немає вибраного тахографа")
+            return
+        }
         connectButton.isEnabled = false
         readCardButton.isEnabled = false
         lifecycleScope.launch {
             try {
+                // Крок 2а: ще одна перевірка нерухомості через LIVE-канал.
+                appendLog("Перевірка нерухомості перед зчитуванням…")
+                LiveReader(link).assertStationary()
+
+                // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
+                appendLog("Закриття LIVE-каналу…")
+                link.closeFlowControl()
+
+                // Крок 2в: пауза 5 с — обов'язковий settle між каналами.
+                delay(LIVE_TO_DOWNLOAD_SETTLE_MS)
+
+                // Крок 3: свіже підключення до сервісу завантаження.
+                link.connect(device, TachographLink.Channel.DOWNLOAD)
+
+                // Крок 4: DDP-сесія зчитування картки.
                 val transfer = CardReader(link).downloadDriverCard { msg -> runOnUiThread { appendLog(msg) } }
                 cardPayload = transfer.payload
                 appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
@@ -180,6 +224,11 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 appendLog("Помилка зчитування: ${e.message}")
                 statusText.text = "Помилка зчитування"
+            } finally {
+                try {
+                    link.disconnectQuietly()
+                } catch (_: Exception) {
+                }
             }
             updateUiState()
         }
@@ -205,7 +254,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateUiState() {
         val connected = link.isConnected
         connectButton.isEnabled = !connected && selectedDevice != null
-        readCardButton.isEnabled = connected
+        readCardButton.isEnabled = connected && selectedDevice != null
         exportButton.isEnabled = cardPayload != null
         disconnectButton.isEnabled = connected
         scanButton.isEnabled = !connected

@@ -35,11 +35,40 @@ import kotlin.coroutines.resumeWithException
 @SuppressLint("MissingPermission")
 class TachographLink(context: Context) {
 
+    /**
+     * Два BLE-канали смарт-тахографа. Польовий перевірений порядок роботи:
+     * спочатку LIVE-сесія через сервіс Diagnostics (TesterPresent + перевірка
+     * нерухомості), потім закриття, пауза і свіже підключення через сервіс
+     * Download для зчитування картки.
+     */
+    enum class Channel(
+        val service: UUID,
+        val fifo: UUID,
+        val credits: UUID,
+        val label: String
+    ) {
+        DIAGNOSTICS(
+            UUID.fromString("fa213def-aef4-475c-bcea-0a8d69073efc"),
+            UUID.fromString("e413960c-75ba-4ca9-8a67-99bc052a1b13"),
+            UUID.fromString("e168d1a6-304f-42b4-ab96-4cd1d4efebd9"),
+            "діагностика (LIVE)"
+        ),
+        DOWNLOAD(
+            UUID.fromString("eef90782-55dd-4388-b80b-695aba7a69b5"),
+            UUID.fromString("29d3a479-1592-47df-80a4-afa742d369bb"),
+            UUID.fromString("db9c4128-bff3-41fe-a306-fb6f9a8aeb2d"),
+            "завантаження"
+        )
+    }
+
     fun interface Logger {
         fun log(message: String)
     }
 
     var logger: Logger? = null
+
+    @Volatile
+    var channel: Channel = Channel.DOWNLOAD
 
     private val appContext: Context = context.applicationContext
     private val adapter: BluetoothAdapter?
@@ -50,7 +79,7 @@ class TachographLink(context: Context) {
     private var fifoChar: BluetoothGattCharacteristic? = null
     private var creditsChar: BluetoothGattCharacteristic? = null
 
-    private val itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
+    private var itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
     private var messageHandler: ((ByteArray) -> Unit)? = null
 
     private val creditLock = Object()
@@ -58,10 +87,13 @@ class TachographLink(context: Context) {
     private val creditWaiters = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
 
     private val pendingRx = AtomicReference<CancellableContinuation<ByteArray>?>(null)
-    private val rxBuffer = java.io.ByteArrayOutputStream()
     private val writeQueue = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
     private val writeMutex = Mutex()
     private val initStarted = AtomicReference<Boolean>(false)
+
+    /** Час останньої відповіді тахографа — для P3-паузи перед наступним надсиланням. */
+    @Volatile
+    private var lastVuResponseAt = 0L
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
@@ -183,12 +215,22 @@ class TachographLink(context: Context) {
     private val bondState = AtomicReference<Unit?>(null)
     private val bondContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
 
-    suspend fun connect(device: BluetoothDevice) {
+    suspend fun connect(device: BluetoothDevice, channel: Channel = Channel.DOWNLOAD) {
         stopScan()
         ensureBonded(device)
-        log("Підключення до ${device.name ?: device.address}…")
+        this.channel = channel
+        log("Підключення до ${device.name ?: device.address} (канал: ${channel.label})…")
         peerClosed = false
         initStarted.set(false)
+        // Повне скидання стану попередньої сесії (handoff LIVE-Download).
+        itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
+        pendingRx.getAndSet(null)?.let { c -> if (c.isActive) c.cancel() }
+        synchronized(creditLock) { serverCredits = 0 }
+        while (true) {
+            val w = creditWaiters.poll() ?: break
+            if (w.isActive) w.cancel()
+        }
+        lastVuResponseAt = 0L
         try {
             val connected = suspendCancellableCoroutine { cont ->
                 val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
@@ -215,7 +257,7 @@ class TachographLink(context: Context) {
             connectedDevice = null
             throw e
         }
-        log("Готово: канал встановлено, можна зчитувати картку.")
+        log("Готово: канал ${channel.label} встановлено.")
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -251,19 +293,19 @@ class TachographLink(context: Context) {
                 failConnect("Помилка виявлення сервісів: $status")
                 return
             }
-            val download = g.getService(UUID_DOWNLOAD_SERVICE)
-            if (download == null) {
+            val service = g.getService(channel.service)
+            if (service == null) {
                 dumpGatt(g)
-                failConnect("Сервіс завантаження DTCO не знайдено (це тахограф 2-го покоління?)")
+                failConnect("Сервіс ${channel.label} не знайдено (${channel.service})")
                 return
             }
-            fifoChar = download.getCharacteristic(UUID_FIFO)
-            creditsChar = download.getCharacteristic(UUID_CREDITS)
+            fifoChar = service.getCharacteristic(channel.fifo)
+            creditsChar = service.getCharacteristic(channel.credits)
             if (fifoChar == null || creditsChar == null) {
-                failConnect("Характеристики FIFO/credits не знайдено в сервісі завантаження")
+                failConnect("Характеристики FIFO/credits не знайдено в сервісі ${channel.label}")
                 return
             }
-            log("Канал: сервіс завантаження, FIFO+credits знайдено")
+            log("Канал: сервіс ${channel.label}, FIFO+credits знайдено")
             g.requestMtu(MTU_REQUEST)
         }
 
@@ -309,8 +351,8 @@ class TachographLink(context: Context) {
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             val value = characteristic.value ?: return
             when (characteristic.uuid) {
-                UUID_CREDITS -> handleCredits(value)
-                UUID_FIFO -> handleFifo(value)
+                channel.credits -> handleCredits(value)
+                channel.fifo -> handleFifo(value)
             }
         }
     }
@@ -435,7 +477,7 @@ class TachographLink(context: Context) {
             }
             is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Complete -> {
                 val message = assembled.message
-                log("DDP-повідомлення зібрано (${message.size} Б)")
+                log("Повідомлення зібрано (${message.size} Б)")
                 pendingRx.getAndSet(null)?.let { c ->
                     if (c.isActive) c.resume(message)
                 }
@@ -504,16 +546,102 @@ class TachographLink(context: Context) {
         }
     }
 
-    /** Записує повідомлення у FIFO: чекає кредит, потім [0x01,0x01,…DDP]. */
+    /** Надсилає DDP-команду через FIFO поточного каналу. */
     suspend fun sendApp(ddpMessage: ByteArray) {
+        sendFramed(ddpMessage, "DDP")
+    }
+
+    /**
+     * Надсилає UDS-запит (RAW-байти, без DDP-контрольної суми) через FIFO
+     * поточного каналу і очікує відповідний UDS-відповідний пакет.
+     * Повертає null за таймаутом.
+     */
+    suspend fun sendUds(
+        payload: ByteArray,
+        timeoutMs: Long = UDS_TIMEOUT_MS,
+        deadlineMs: Long = UDS_DEADLINE_MS
+    ): ByteArray? {
+        val deadline = System.currentTimeMillis() + deadlineMs
+        val sendResult = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val sendJob = scope.launch {
+            try {
+                sendFramed(payload, "UDS")
+                sendResult.complete(Unit)
+            } catch (e: Exception) {
+                sendResult.completeExceptionally(e)
+            }
+        }
+        try {
+            while (true) {
+                if (System.currentTimeMillis() > deadline) throw IllegalStateException("UDS_DEADLINE_TIMEOUT")
+                if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+                val response = withTimeoutOrNull(timeoutMs) {
+                    suspendCancellableCoroutine<ByteArray> { cont ->
+                        pendingRx.set(cont)
+                        cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
+                    }
+                }
+                if (sendResult.isCompleted && sendResult.getCompletionExceptionOrNull() != null) {
+                    sendResult.await()
+                }
+                if (response == null) return null
+                if (com.mistral.tacho.tacho.Uds.matchesResponse(response, payload)) return response
+                // Неочікуваний пакет — продовжуємо чекати потрібний.
+            }
+        } finally {
+            try {
+                sendJob.join()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** P3-пауза: після останньої відповіді тахографа чекаємо перш ніж слати далі. */
+    private suspend fun waitP3Guard() {
+        val remaining = P3_GUARD_MS - (System.currentTimeMillis() - lastVuResponseAt)
+        if (remaining > 0) kotlinx.coroutines.delay(remaining)
+    }
+
+    /** Чекає кредит, потім пише [0x01,0x01, payload] у FIFO. */
+    private suspend fun sendFramed(payload: ByteArray, label: String) {
         if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+        waitP3Guard()
         consumeServerCredit()
-        val frame = ByteArray(ddpMessage.size + 2)
+        val frame = ByteArray(payload.size + 2)
         frame[0] = 1
         frame[1] = 1
-        System.arraycopy(ddpMessage, 0, frame, 2, ddpMessage.size)
-        log("▶ TX DDP ${ddpMessage.size} Б: " + ddpMessage.joinToString(" ") { String.format("%02X", it) })
+        System.arraycopy(payload, 0, frame, 2, payload.size)
+        log("▶ TX $label ${payload.size} Б: " + payload.joinToString(" ") { String.format("%02X", it) })
         writeTo(fifoChar, frame)
+    }
+
+    /**
+     * Коректне закриття flow-control: кредит 0xFF тахографу, потім від'єднання.
+     * Обов'язковий крок перед повторним підключенням (handoff LIVE-Download).
+     */
+    suspend fun closeFlowControl() {
+        try {
+            writeTo(creditsChar, byteArrayOf(0xFF.toByte()))
+        } catch (e: Exception) {
+            log("Не вдалося надіслати 0xFF: ${e.message}")
+        }
+        disconnectQuietly()
+    }
+
+    fun disconnectQuietly() {
+        try {
+            gatt?.disconnect()
+        } catch (_: Exception) {
+        }
+        try {
+            gatt?.close()
+        } catch (_: Exception) {
+        }
+        gatt = null
+        connectedDevice = null
+        peerClosed = false
+        failPending("Відключено")
+        grantCreditWaiters(0, "Відключено")
     }
 
     /** Кредит для тахографа пишеться строго у характеристику Credits. */
@@ -578,5 +706,8 @@ class TachographLink(context: Context) {
         private const val CREDIT_TIMEOUT_MS = 7_000L
         private const val CARD_IDLE_TIMEOUT_MS = 60_000L
         private const val FIRST_PACKET_TIMEOUT_MS = 90_000L
+        private const val UDS_TIMEOUT_MS = 4_000L
+        private const val UDS_DEADLINE_MS = 30_000L
+        private const val P3_GUARD_MS = 100L
     }
 }
