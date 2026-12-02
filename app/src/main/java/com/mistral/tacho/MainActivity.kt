@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
 import com.mistral.tacho.export.GitHubLogSender
+import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.CardReader
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
@@ -273,6 +274,26 @@ class MainActivity : AppCompatActivity() {
                 cardPayload = transfer.payload
                 appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
                 statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
+
+                // Розбір .ddd і збереження для вкладки «Стан водія».
+                try {
+                    val info = CardParser.parse(transfer.payload)
+                    CardStore.info = info
+                    appendLog(
+                        "Картка: ${info.fullName ?: "?"}, файлів: ${info.fileCount}, " +
+                            "добових записів: ${info.dailyActivities.size}"
+                    )
+                    CardParser.latestDaily(info.dailyActivities)?.let { d ->
+                        appendLog(
+                            String.format(
+                                "День %02d.%02d: водіння %d хв, відпочинок %d хв",
+                                d.day, d.month, d.drivingMinutes, d.restMinutes
+                            )
+                        )
+                    }
+                } catch (e: Exception) {
+                    appendLog("Розбір .ddd не вдався: ${e.message}")
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 appendLog("Зчитування перервано (почато нове підключення)")
                 statusText.text = "Зчитування перервано"

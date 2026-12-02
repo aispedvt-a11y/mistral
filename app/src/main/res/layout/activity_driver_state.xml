@@ -137,6 +137,86 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- Картка водія: дані з .ddd -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="КАРТКА ВОДІЯ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsCardNameText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Картку ще не зчитано"
+                android:textColor="@color/ds_text"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsCardMetaText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="«Зчитати картку» на головному екрані → дані з'являться тут"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/dsDailyDrivingText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsDailyLeftText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsDayLabelText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <com.mistral.tacho.ActivityStripView
+                android:id="@+id/dsActivityStrip"
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:layout_marginTop="6dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="00    06      12      18    24 год"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp" />
+        </LinearLayout>
+
         <!-- Чесний блок: чого тахограф не віддає -->
         <LinearLayout
             android:layout_width="match_parent"

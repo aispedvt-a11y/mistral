@@ -190,6 +190,9 @@ class DriverStateActivity : AppCompatActivity() {
             breakHintText.text = "Спробуйте «Оновити» ще раз — іноді перший запит після підключення втрачається."
         }
 
+        // --- Картка водія (.ddd) ---
+        renderCard()
+
         // --- Чесний блок джерел ---
         sourcesText.text = buildString {
             append(sourceLine("F902 швидкість", speedKmh != null))
@@ -199,6 +202,63 @@ class DriverStateActivity : AppCompatActivity() {
             append(sourceLine("F99B тижневе водіння", live.weeklyMinutes != null))
             append(sourceLine("F903 режим роботи", live.activity != null))
         }
+    }
+
+    private fun renderCard() {
+        val cardName = findViewById<TextView>(R.id.dsCardNameText)
+        val cardMeta = findViewById<TextView>(R.id.dsCardMetaText)
+        val dailyDriving = findViewById<TextView>(R.id.dsDailyDrivingText)
+        val dailyLeft = findViewById<TextView>(R.id.dsDailyLeftText)
+        val dayLabel = findViewById<TextView>(R.id.dsDayLabelText)
+        val strip = findViewById<ActivityStripView>(R.id.dsActivityStrip)
+
+        val info = CardStore.info
+        if (info == null) {
+            cardName.text = "Картку ще не зчитано"
+            cardName.setTextColor(colorOf(R.color.ds_text_dim))
+            dailyDriving.text = ""
+            dailyLeft.text = ""
+            dayLabel.text = ""
+            strip.timeline = null
+            strip.invalidate()
+            return
+        }
+        cardName.setTextColor(colorOf(R.color.ds_text))
+        cardName.text = info.fullName ?: "Дані картки отримано"
+        val lastDl = info.lastDownloadEpochSec
+        val dlText = if (lastDl != null && lastDl > 0) {
+            " картку зчитано " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+                .format(java.util.Date(lastDl * 1000))
+        } else ""
+        cardMeta.text = "Записів-файлів: ${info.fileCount},$dlText" +
+            (info.licenceAuthority?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
+
+        val daily = CardParser.latestDaily(info.dailyActivities)
+        if (daily == null) {
+            dailyDriving.text = ""
+            dailyLeft.text = "Записів активності в картці не знайдено"
+            dayLabel.text = ""
+            strip.timeline = null
+            strip.invalidate()
+            return
+        }
+        dailyDriving.text = String.format(
+            "Денне водіння: %d год %02d хв", daily.drivingMinutes / 60, daily.drivingMinutes % 60
+        )
+        val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
+        dailyLeft.text = when {
+            left <= 0 -> "ДЕННИЙ ЛІМІТ 9 год ВИЧЕРПАНО"
+            else -> String.format(
+                "Залишок: %d год %02d хв з 9:00 (10 год — двічі на тиждень) • відпочинок за день: %d год %02d хв",
+                left / 60, left % 60, daily.restMinutes / 60, daily.restMinutes % 60
+            )
+        }
+        dailyLeft.setTextColor(
+            if (left <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
+        )
+        dayLabel.text = String.format("Хронологія %02d.%02d.%04d", daily.day, daily.month, daily.year)
+        strip.timeline = daily.timeline
+        strip.invalidate()
     }
 
     private fun sourceLine(label: String, ok: Boolean): String =
