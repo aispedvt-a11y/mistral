@@ -31,9 +31,12 @@ class LiveReader(private val link: TachographLink) {
             throw IllegalStateException("Перевірка нерухомості: швидкість не підтверджено")
         }
         if (!speed.stationary) {
-            val kmh = ((speed.payload.getOrNull(0) ?: 0) shl 8) or (speed.payload.getOrNull(1) ?: 0)
+            val kmh = Uds.speedKmh(speed.payload)
             throw IllegalStateException(
-                "Транспортний засіб не стоїть ($kmh км/год) — зчитування можливе лише коли він нерухомий"
+                String.format(
+                    "Транспортний засіб не стоїть (%.1f км/год) — зчитування можливе лише коли він нерухомий",
+                    kmh
+                )
             )
         }
     }

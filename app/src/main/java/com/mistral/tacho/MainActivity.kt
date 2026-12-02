@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -17,6 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
+import com.mistral.tacho.export.GitHubLogSender
 import com.mistral.tacho.tacho.CardReader
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
@@ -39,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeText: TextView
     private lateinit var timeText: TextView
     private lateinit var logText: TextView
+    private lateinit var tokenInput: EditText
+    private lateinit var autoSendCheck: CheckBox
+    private lateinit var sendLogButton: Button
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
     private lateinit var readCardButton: Button
@@ -58,6 +64,9 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LIVE_TO_DOWNLOAD_SETTLE_MS = 5_000L
+        private const val PREFS_NAME = "mistral_settings"
+        private const val KEY_TOKEN = "github_token"
+        private const val KEY_AUTO_SEND = "auto_send_logs"
     }
 
     @SuppressLint("MissingPermission")
@@ -72,6 +81,9 @@ class MainActivity : AppCompatActivity() {
         modeText = findViewById(R.id.modeText)
         timeText = findViewById(R.id.timeText)
         logText = findViewById(R.id.logText)
+        tokenInput = findViewById(R.id.tokenInput)
+        autoSendCheck = findViewById(R.id.autoSendCheck)
+        sendLogButton = findViewById(R.id.sendLogButton)
         scanButton = findViewById(R.id.scanButton)
         connectButton = findViewById(R.id.connectButton)
         readCardButton = findViewById(R.id.readCardButton)
@@ -95,6 +107,15 @@ class MainActivity : AppCompatActivity() {
             link.disconnect()
             updateUiState()
         }
+
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        tokenInput.setText(prefs.getString(KEY_TOKEN, ""))
+        autoSendCheck.isChecked = prefs.getBoolean(KEY_AUTO_SEND, false)
+        tokenInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) saveLogSettings()
+        }
+        autoSendCheck.setOnCheckedChangeListener { _, _ -> saveLogSettings() }
+        sendLogButton.setOnClickListener { sendLog(auto = false) }
 
         requestPermissionsIfNeeded()
         appendLog("Mistral Tacho готовий. Виберіть тахограф у списку після пошуку.")
@@ -189,6 +210,7 @@ class MainActivity : AppCompatActivity() {
                 link.disconnectQuietly()
             }
             updateUiState()
+            maybeAutoSendLog()
         }
     }
 
@@ -231,6 +253,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             updateUiState()
+            maybeAutoSendLog()
         }
     }
 
@@ -258,6 +281,49 @@ class MainActivity : AppCompatActivity() {
         exportButton.isEnabled = cardPayload != null
         disconnectButton.isEnabled = connected
         scanButton.isEnabled = !connected
+    }
+
+    private fun saveLogSettings() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_TOKEN, tokenInput.text.toString().trim())
+            .putBoolean(KEY_AUTO_SEND, autoSendCheck.isChecked)
+            .apply()
+    }
+
+    /** Повний текст логу з шапкою про пристрій і версію застосунку. */
+    private fun fullLog(): String {
+        val version = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        } catch (_: Exception) {
+            "?"
+        }
+        val header = "Mistral Tacho v$version | ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} | " +
+            "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})\n" +
+            "========================================\n"
+        return header + logBuilder.toString()
+    }
+
+    /** Надсилає лог у репозиторій (logs/latest.log). */
+    private fun sendLog(auto: Boolean) {
+        val token = tokenInput.text.toString().trim()
+        if (token.isBlank()) {
+            if (!auto) appendLog("Лог не надіслано: введіть GitHub PAT у полі вище")
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                val text = fullLog()
+                val where = withContext(Dispatchers.IO) { GitHubLogSender.send(token, text) }
+                if (auto) appendLog("Лог автоматично надіслано: $where")
+                else appendLog("Лог надіслано: $where")
+            } catch (e: Exception) {
+                appendLog("Помилка надсилання логу: ${e.message}")
+            }
+        }
+    }
+
+    private fun maybeAutoSendLog() {
+        if (autoSendCheck.isChecked) sendLog(auto = true)
     }
 
     private fun appendLog(message: String) {

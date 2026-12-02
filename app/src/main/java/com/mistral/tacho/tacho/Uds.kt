@@ -40,13 +40,16 @@ object Uds {
 
     data class SpeedCheck(val valid: Boolean, val stationary: Boolean, val payload: List<Int>)
 
-    /** Відповідь на READ DID F902: [62 F9 02 hi lo], 00 00 = стоїть. */
+    /**
+     * Відповідь на READ DID F902 (сирий UDS, без ITS-заголовка):
+     * [62 F9 02 hi lo], 00 00 = стоїть. Швидкість у 1/256 км/год.
+     */
     fun classifySpeed(response: ByteArray): SpeedCheck {
         val b = response.map { it.toInt() and 0xFF }
-        if (b.size < 6 || b[0] != 0x62 || b[1] != 0xF9 || b[2] != 0x02) {
+        if (b.size < 5 || b[0] != 0x62 || b[1] != 0xF9 || b[2] != 0x02) {
             return SpeedCheck(valid = false, stationary = false, payload = emptyList())
         }
-        val payload = b.drop(5)
+        val payload = b.drop(3)
         return SpeedCheck(
             valid = payload.size == 2,
             stationary = payload.size == 2 && payload[0] == 0x00 && payload[1] == 0x00,
@@ -54,15 +57,22 @@ object Uds {
         )
     }
 
+    /** Швидкість з 2-байтового payload у 1/256 км/год. */
+    fun speedKmh(payload: List<Int>): Double {
+        if (payload.size != 2) return 0.0
+        val raw = ((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)
+        return raw / 256.0
+    }
+
     data class WorkingState(val valid: Boolean, val activity: String, val code: Int)
 
-    /** Відповідь на READ DID F903: [62 F9 03 state], нижні 3 біти — режим. */
+    /** Відповідь на READ DID F903 (сирий UDS): [62 F9 03 state], нижні 3 біти — режим. */
     fun parseWorkingState(response: ByteArray): WorkingState {
         val b = response.map { it.toInt() and 0xFF }
-        if (b.size < 6 || b[0] != 0x62 || b[1] != 0xF9 || b[2] != 0x03) {
+        if (b.size < 4 || b[0] != 0x62 || b[1] != 0xF9 || b[2] != 0x03) {
             return WorkingState(valid = false, activity = "unknown", code = -1)
         }
-        val stateByte = b[5]
+        val stateByte = b[3]
         if ((stateByte and 0xF8) != 0) return WorkingState(valid = false, activity = "unknown", code = -1)
         val code = stateByte and 0x07
         val activity = when (code) {
@@ -75,13 +85,13 @@ object Uds {
         return WorkingState(valid = code <= 3, activity = activity, code = code)
     }
 
-    /** Відповідь на READ DID F9xx (хвилини): [62 DID hi lo], сировина > 64255 — недійсна. */
+    /** Відповідь на READ DID F9xx (сирий UDS, хвилини): [62 hi lo v_hi v_lo]. */
     fun parseMinutes(response: ByteArray, did: Int): Int? {
         val b = response.map { it.toInt() and 0xFF }
         val hi = (did shr 8) and 0xFF
         val lo = did and 0xFF
-        if (b.size < 7 || b[0] != 0x62 || b[1] != hi || b[2] != lo) return null
-        val raw = ((b[5] and 0xFF) shl 8) or (b[6] and 0xFF)
+        if (b.size < 5 || b[0] != 0x62 || b[1] != hi || b[2] != lo) return null
+        val raw = ((b[3] and 0xFF) shl 8) or (b[4] and 0xFF)
         if (raw > 64255) return null
         return raw
     }
