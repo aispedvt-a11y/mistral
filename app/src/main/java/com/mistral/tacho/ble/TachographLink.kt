@@ -584,7 +584,14 @@ class TachographLink(context: Context) {
                 if (sendResult.isCompleted && sendResult.getCompletionExceptionOrNull() != null) {
                     sendResult.await()
                 }
-                if (response == null) return null
+                if (response == null) {
+                    // Запит міг не піти взагалі (немає server-кредиту) — покажемо
+                    // справжню причину замість оманливого "не відповів".
+                    if (sendResult.isCompleted && sendResult.getCompletionExceptionOrNull() != null) {
+                        sendResult.await()
+                    }
+                    return null
+                }
                 if (com.mistral.tacho.tacho.Uds.matchesResponse(response, payload)) return response
                 // Неочікуваний пакет — продовжуємо чекати потрібний.
             }

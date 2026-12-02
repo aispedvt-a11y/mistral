@@ -73,36 +73,52 @@ class LiveReader(private val link: TachographLink) {
         assertStationary()
         onProgress("Нерухомість підтверджено (0 км/год)")
 
+        // Необов'язкові дані водія. Дехто з DID цей тахограф мовчки ігнорує,
+        // а кожен такий запит спалює один невідновний server-кредит, тому:
+        // - DID з набору silentDids не запитуємо взагалі;
+        // - після першого DID без відповіді пропускаємо всі наступні.
         var activity: String? = null
         var continuous: Int? = null
         var breakMinutes: Int? = null
         var daily: Int? = null
         var weekly: Int? = null
 
-        Uds.parseWorkingState(link.sendUds(Uds.readDid(Uds.Dids.DRIVER_1_WORKING_STATE)) ?: ByteArray(0)).let {
-            if (it.valid) activity = it.activity
-        }
-        Uds.parseMinutes(
-            link.sendUds(Uds.readDid(Uds.Dids.DRIVER_1_CONTINUOUS_DRIVING)) ?: ByteArray(0),
-            Uds.Dids.DRIVER_1_CONTINUOUS_DRIVING
-        ).let { continuous = it }
-        Uds.parseMinutes(
-            link.sendUds(Uds.readDid(Uds.Dids.DRIVER_1_CUMULATIVE_BREAK)) ?: ByteArray(0),
-            Uds.Dids.DRIVER_1_CUMULATIVE_BREAK
-        ).let { breakMinutes = it }
-        Uds.parseMinutes(
-            link.sendUds(Uds.readDid(Uds.Dids.DRIVER_1_CURRENT_DAILY_DRIVING)) ?: ByteArray(0),
-            Uds.Dids.DRIVER_1_CURRENT_DAILY_DRIVING
-        ).let { daily = it }
-        Uds.parseMinutes(
-            link.sendUds(Uds.readDid(Uds.Dids.DRIVER_1_CURRENT_WEEKLY_DRIVING)) ?: ByteArray(0),
+        val optionalDids = listOf(
+            Uds.Dids.DRIVER_1_WORKING_STATE,
+            Uds.Dids.DRIVER_1_CONTINUOUS_DRIVING,
+            Uds.Dids.DRIVER_1_CUMULATIVE_BREAK,
+            Uds.Dids.DRIVER_1_CURRENT_DAILY_DRIVING,
             Uds.Dids.DRIVER_1_CURRENT_WEEKLY_DRIVING
-        ).let { weekly = it }
+        )
+        for (did in optionalDids) {
+            if (silentDids.contains(did)) continue
+            val response = link.sendUds(Uds.readDid(did))
+            if (response == null) {
+                synchronized(silentDids) {
+                    // Цей DID і всі наступні за замовчуванням мовчать — не спалюємо кредити.
+                    val fromIndex = optionalDids.indexOf(did)
+                    for (remaining in optionalDids.drop(fromIndex)) silentDids.add(remaining)
+                }
+                onProgress(String.format("DID %04X: немає відповіді — решта необов'язкових даних пропущена", did))
+                break
+            }
+            when (did) {
+                Uds.Dids.DRIVER_1_WORKING_STATE ->
+                    Uds.parseWorkingState(response).let { if (it.valid) activity = it.activity }
+                Uds.Dids.DRIVER_1_CONTINUOUS_DRIVING -> continuous = Uds.parseMinutes(response, did)
+                Uds.Dids.DRIVER_1_CUMULATIVE_BREAK -> breakMinutes = Uds.parseMinutes(response, did)
+                Uds.Dids.DRIVER_1_CURRENT_DAILY_DRIVING -> daily = Uds.parseMinutes(response, did)
+                Uds.Dids.DRIVER_1_CURRENT_WEEKLY_DRIVING -> weekly = Uds.parseMinutes(response, did)
+            }
+        }
 
         return LiveState(activity, continuous, breakMinutes, daily, weekly)
     }
 
     companion object {
         private const val SETTLE_AFTER_TESTER_PRESENT_MS = 1_000L
+
+        /** DID, які цей тахограф мовчки ігнорує (запам'ятовуються на час роботи процесу). */
+        private val silentDids = HashSet<Int>()
     }
 }
