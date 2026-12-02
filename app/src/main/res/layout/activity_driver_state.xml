@@ -137,6 +137,81 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- Тиждень і відпочинки: аналітика з добових записів картки (.ddd) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ТИЖДЕНЬ І ВІДПОЧИНКИ (З КАРТКИ)"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsWeekDrivingText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsWeekLeftText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsTwoWeekText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsExtendedText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsReducedRestText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsRestNowText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:lineSpacingExtra="3dp"
+                android:text=""
+                android:textColor="@color/ds_blue"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- Картка водія: дані з .ddd -->
         <LinearLayout
             android:layout_width="match_parent"

@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
+import com.mistral.tacho.tacho.CardAnalytics
 import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
@@ -42,6 +43,15 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var sourcesText: TextView
     private lateinit var logText: TextView
     private lateinit var refreshButton: Button
+    private lateinit var weekDrivingText: TextView
+    private lateinit var weekLeftText: TextView
+    private lateinit var twoWeekText: TextView
+    private lateinit var extendedText: TextView
+    private lateinit var reducedRestText: TextView
+    private lateinit var restNowText: TextView
+
+    /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
+    private var lastSpeedKmh: Double? = null
 
     private val logBuilder = StringBuilder()
 
@@ -62,7 +72,16 @@ class DriverStateActivity : AppCompatActivity() {
                 logLine("Імпорт .ddd: ${bytes.size} Б")
                 val info = CardParser.parse(bytes)
                 CardStore.info = info
+                CardStore.save(applicationContext, bytes)
                 logLine("EF-файлів: ${info.fileCount}, добових записів: ${info.dailyActivities.size}")
+                if (info.fileCount == 0) {
+                    logLine("Структура .ddd не розпізнана — прев'ю перших 32 Б:")
+                    logLine(bytes.take(32).joinToString(" ") { "%02X".format(it) })
+                    statusText.text = "Файл не схожий на .ddd"
+                    statusText.setTextColor(colorOf(R.color.ds_red))
+                    updatedAtText.text = "Імпорт: ${bytes.size} Б"
+                    return@launch
+                }
                 info.fullName?.let { logLine("Водій: $it") }
                 info.licenceAuthority?.takeIf { it.isNotBlank() }?.let { logLine("Орган видачі: $it") }
                 info.dailyActivities.take(5).forEach { d ->
@@ -112,6 +131,27 @@ class DriverStateActivity : AppCompatActivity() {
         sourcesText = findViewById(R.id.dsSourcesText)
         logText = findViewById(R.id.dsLogText)
         refreshButton = findViewById(R.id.refreshButton)
+        weekDrivingText = findViewById(R.id.dsWeekDrivingText)
+        weekLeftText = findViewById(R.id.dsWeekLeftText)
+        twoWeekText = findViewById(R.id.dsTwoWeekText)
+        extendedText = findViewById(R.id.dsExtendedText)
+        reducedRestText = findViewById(R.id.dsReducedRestText)
+        restNowText = findViewById(R.id.dsRestNowText)
+
+        // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
+        // щоб аналітика була доступна одразу при відкритті вкладки.
+        CardStore.load(this)
+        CardStore.info?.let { stored ->
+            logLine(
+                "Картку відновлено з пам'яті: EF-файлів ${stored.fileCount}, " +
+                    "добових записів ${stored.dailyActivities.size}"
+            )
+            try {
+                renderCard()
+            } catch (e: Exception) {
+                logLine("Помилка показу картки: ${e.message}")
+            }
+        }
 
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
         findViewById<Button>(R.id.importButton).setOnClickListener {
@@ -185,6 +225,7 @@ class DriverStateActivity : AppCompatActivity() {
 
     private fun render(live: LiveReader.LiveState, speedKmh: Double?) {
         val now = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        lastSpeedKmh = speedKmh
 
         // --- Статус зараз: тільки з швидкості (режим F903 цей тахограф не віддає) ---
         val kmh = speedKmh ?: 0.0
@@ -281,6 +322,12 @@ class DriverStateActivity : AppCompatActivity() {
             dayLabel.text = ""
             strip.timeline = null
             strip.invalidate()
+            weekDrivingText.text = ""
+            weekLeftText.text = ""
+            twoWeekText.text = ""
+            extendedText.text = ""
+            reducedRestText.text = ""
+            restNowText.text = ""
             return
         }
         cardName.setTextColor(colorOf(R.color.ds_text))
@@ -292,6 +339,8 @@ class DriverStateActivity : AppCompatActivity() {
         } else ""
         cardMeta.text = "Записів-файлів: ${info.fileCount},$dlText" +
             (info.licenceAuthority?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
+
+        renderWeekStats(info)
 
         val daily = CardParser.latestDaily(info.dailyActivities)
         if (daily == null) {
@@ -319,6 +368,81 @@ class DriverStateActivity : AppCompatActivity() {
         dayLabel.text = String.format("Хронологія %02d.%02d.%04d", daily.day, daily.month, daily.year)
         strip.timeline = daily.timeline
         strip.invalidate()
+    }
+
+    /** Тижнева аналітика та стан відпочинку — все з добових записів картки. */
+    private fun renderWeekStats(info: CardParser.CardInfo) {
+        try {
+            val stats = CardAnalytics.analyze(info.dailyActivities, java.util.Calendar.getInstance())
+
+            weekDrivingText.text = String.format(
+                "Тижневе водіння: %d год %02d хв", stats.weekDrivingMin / 60, stats.weekDrivingMin % 60
+            )
+            val weekLeft = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
+            weekLeftText.text = when {
+                weekLeft <= 0 -> "Тижневий ліміт 56 год ВИЧЕРПАНО"
+                else -> String.format("Залишок тижня: %d год %02d хв з 56:00", weekLeft / 60, weekLeft % 60)
+            }
+            weekLeftText.setTextColor(
+                if (weekLeft <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
+            )
+
+            val twLeft = TWO_WEEK_LIMIT_MIN - stats.twoWeekMin
+            twoWeekText.text = when {
+                twLeft <= 0 -> "Два тижні (90 год): ЛІМІТ ВИЧЕРПАНО"
+                else -> String.format(
+                    "Два тижні: %d год %02d хв з 90:00 — лишилось %d год %02d хв",
+                    stats.twoWeekMin / 60, stats.twoWeekMin % 60, twLeft / 60, twLeft % 60
+                )
+            }
+            twoWeekText.setTextColor(
+                if (twLeft <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
+            )
+
+            val extLeft = (EXTENDED_DAYS_MAX - stats.extendedDaysUsed).coerceAtLeast(0)
+            extendedText.text = "Подовжені дні (10 год водіння): використано " +
+                "${stats.extendedDaysUsed} з 2 — лишилось $extLeft"
+            extendedText.setTextColor(
+                if (extLeft <= 0) colorOf(R.color.ds_amber) else colorOf(R.color.ds_text_dim)
+            )
+
+            val rrLeft = (REDUCED_RESTS_MAX - stats.reducedRestsUsed).coerceAtLeast(0)
+            reducedRestText.text = "Скорочені відпочинки (9 год): використано " +
+                "${stats.reducedRestsUsed} з 3 — лишилось $rrLeft"
+            reducedRestText.setTextColor(
+                if (rrLeft <= 0) colorOf(R.color.ds_amber) else colorOf(R.color.ds_text_dim)
+            )
+
+            restNowText.text = restNowDescription(stats)
+        } catch (e: Exception) {
+            logLine("Помилка аналітики тижня: ${e.message}")
+        }
+    }
+
+    /** Чи триває зараз добовий відпочинок і скільки лишилось до 9/11 год. */
+    private fun restNowDescription(stats: CardAnalytics.Stats): String {
+        val moving = (lastSpeedKmh ?: 0.0) > 0.5
+        if (moving) return "У русі — добовий відпочинок не почато"
+
+        val elapsed = stats.restElapsedMin
+        if (elapsed != null) {
+            val to9 = REDUCED_REST_MIN - elapsed
+            val to11 = FULL_REST_MIN - elapsed
+            val sb = StringBuilder(String.format("Відпочинок триває %d год %02d хв", elapsed / 60, elapsed % 60))
+            if (to11 > 0) sb.append(String.format("\n• до повного 11 год — %d хв", to11))
+            else sb.append("\n• повний 11 год — ВИКОНАНО")
+            if (to9 > 0) sb.append(String.format("\n• до скороченого 9 год — %d хв", to9))
+            else sb.append("\n• скорочений 9 год — ВИКОНАНО")
+            return sb.toString()
+        }
+
+        stats.lastRestMin?.let {
+            return String.format(
+                "Відпочинок зараз не триває.\nОстанній завершений добовий відпочинок: %d год %02d хв",
+                it / 60, it % 60
+            )
+        }
+        return "Даних про відпочинок у картці немає"
     }
 
     private fun sourceLine(label: String, ok: Boolean): String =
@@ -356,5 +480,20 @@ class DriverStateActivity : AppCompatActivity() {
 
         /** Тижневий ліміт водіння: 56 год. */
         const val WEEKLY_LIMIT_MIN = 3360
+
+        /** Два тижні поспіл: 90 год. */
+        const val TWO_WEEK_LIMIT_MIN = 5400
+
+        /** Максимум подовжених днів (10 год водіння) на тиждень. */
+        const val EXTENDED_DAYS_MAX = 2
+
+        /** Максимум скорочених добових відпочинків (9 год) між тижневими. */
+        const val REDUCED_RESTS_MAX = 3
+
+        /** Скорочений добовий відпочинок: 9 год. */
+        const val REDUCED_REST_MIN = 540
+
+        /** Повний добовий відпочинок: 11 год. */
+        const val FULL_REST_MIN = 660
     }
 }

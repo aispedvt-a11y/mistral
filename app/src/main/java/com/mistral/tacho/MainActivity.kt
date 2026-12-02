@@ -272,6 +272,9 @@ class MainActivity : AppCompatActivity() {
                 // Крок 4: DDP-сесія зчитування картки.
                 val transfer = CardReader(link).downloadDriverCard { msg -> runOnUiThread { appendLog(msg) } }
                 cardPayload = transfer.payload
+                // Єдине середовище картки: сирі байти .ddd зберігаємо на диску одразу,
+                // щоб вкладка «Стан водія» брала дані звідти навіть після перезапуску.
+                CardStore.save(applicationContext, transfer.payload)
                 appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
                 statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
 
