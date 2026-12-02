@@ -3,13 +3,21 @@ package com.mistral.tacho
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.util.AttributeSet
 import android.view.View
 
 /**
  * Смуга активності 24 год (хронологія доби) з даних картки:
  * зелений — водіння, помаранчевий — робота, сірий — доступний, синій — відпочинок.
+ *
+ * Конструктор (Context, AttributeSet) обов'язковий: View інфлюється з XML,
+ * без нього LayoutInflater падає при відкритті екрана.
  */
-class ActivityStripView(context: Context) : View(context) {
+class ActivityStripView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
     var timeline: IntArray? = null
 
@@ -17,11 +25,15 @@ class ActivityStripView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val tl = timeline ?: return
+        val tl = timeline ?: run {
+            paint.color = 0xFF232E3A.toInt()
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            return
+        }
         val w = width.toFloat()
         val h = height.toFloat()
-        val bg = paint.apply { color = 0xFF232E3A.toInt() }
-        canvas.drawRect(0f, 0f, w, h, bg)
+        paint.color = 0xFF232E3A.toInt()
+        canvas.drawRect(0f, 0f, w, h, paint)
 
         var m = 0
         while (m < 1440) {

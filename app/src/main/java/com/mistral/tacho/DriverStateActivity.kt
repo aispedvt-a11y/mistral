@@ -77,7 +77,11 @@ class DriverStateActivity : AppCompatActivity() {
                 statusText.text = "Картка з файлу"
                 statusText.setTextColor(colorOf(R.color.ds_blue))
                 updatedAtText.text = "Імпорт: ${bytes.size} Б"
-                renderCard()
+                try {
+                    renderCard()
+                } catch (e: Exception) {
+                    logLine("Помилка показу картки: ${e.message}")
+                }
             } catch (e: Exception) {
                 logLine("Помилка імпорту: ${e.message}")
                 statusText.text = "Помилка імпорту"
@@ -141,6 +145,7 @@ class DriverStateActivity : AppCompatActivity() {
             var live: LiveReader.LiveState? = null
             try {
                 val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+                    ?: throw IllegalStateException("Bluetooth недоступний на цьому пристрої")
                 val device = adapter.getRemoteDevice(address)
                 link.connect(device, TachographLink.Channel.DIAGNOSTICS)
 
@@ -168,7 +173,13 @@ class DriverStateActivity : AppCompatActivity() {
                 }
                 refreshButton.isEnabled = true
             }
-            live?.let { render(it, speedKmh) }
+            live?.let {
+                try {
+                    render(it, speedKmh)
+                } catch (e: Exception) {
+                    logLine("Помилка показу даних: ${e.message}")
+                }
+            }
         }
     }
 
@@ -236,7 +247,11 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         // --- Картка водія (.ddd) ---
-        renderCard()
+        try {
+            renderCard()
+        } catch (e: Exception) {
+            logLine("Помилка показу картки: ${e.message}")
+        }
 
         // --- Чесний блок джерел ---
         sourcesText.text = buildString {
