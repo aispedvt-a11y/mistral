@@ -3,25 +3,25 @@ package com.mistral.tacho.tacho
 import java.util.Calendar
 
 /**
- * Парсер .ddd (злитий payload зчитування картки) за Регламентом (ЄС) 2016/799.
+ * Парсер .ddd (злитий payload зчитування картки) за Регламентом (ЄС) 2016/799, Додаток 1.
  *
  * Структура .ddd: послідовність елементарних файлів [FID:2][LEN:2][дані:LEN] (big endian).
- * Ключові EF (Додаток 1):
- *  - 0x0002 EF Identification: cardHolderName (Прізвище 36 + Ім'я 36), мова (2)
- *  - 0x0520 EF Driving Licence Info: орган видачі (36), нація (1), номер (13)
- *  - 0x0521 EF Card Downloading: час останнього зчитування (TimeReal, 5 Б)
- *  - 0x0504 EF Driver Activity Data: добові записи активності (28 днів)
  *
- * Добовий запис: Datef (2 Б) + послідовність activityChangeInfo (1 Б):
- *  - bit7=1: новий сегмент — тип = біти 4-5 (0 відпочинок, 1 доступний, 2 робота, 3 водіння),
- *    тривалість = ((біт6 << 4 | біти 0-3) + 1) слотів по 2 хв;
- *  - bit7=0: продовження — тривалість = біти 0-6 слотів по 2 хв.
+ * EF 0504 Driver Activity Data (вимоги 266/343) — кільцевий буфер денних записів:
+ *   [вказівник на найстаріший запис 2Б][вказівник на найновіший 2Б][записи...]
+ * Кожен денний запис:
+ *   [довжина попереднього 2Б][довжина цього 2Б][дата/час TimeReal 4Б (unix)]
+ *   [лічильник днів 2Б][пробіг за день 2Б][слова ActivityChangeInfo по 2Б × N]
+ * Слово ActivityChangeInfo (big endian): s c p aa ttttttttttt
+ *   s (біт15): 0 водій, 1 співводій; c (біт14): екіпаж; p (біт13): 0 карта вставлена, 1 даних немає
+ *   aa (біти 12-11): 00 відпочинок, 01 доступний, 10 робота, 11 водіння
+ *   t (біти 10-0): хвилина доби від 00:00 (абсолютний час зміни активності)
  */
 object CardParser {
 
     const val FID_IDENTIFICATION = 0x0002
     const val FID_DRIVING_LICENCE = 0x0520
-    const val FID_CARD_DOWNLOADING = 0x0521
+    const val FID_CARD_DOWNLOAD = 0x050e
     const val FID_DRIVER_ACTIVITY = 0x0504
 
     data class DailyActivity(
@@ -32,6 +32,8 @@ object CardParser {
         val availableMinutes: Int,
         val workMinutes: Int,
         val restMinutes: Int,
+        /** Пробіг за день, км (з EF 0504). */
+        val distanceKm: Int,
         /** 1440 хвилин: 0 відпочинок, 1 доступний, 2 робота, 3 водіння, -1 немає даних. */
         val timeline: IntArray
     )
@@ -73,7 +75,7 @@ object CardParser {
 
     private fun isPlausibleFid(fid: Int): Boolean = when (fid) {
         0x0002, 0x0501, 0x0502, 0x0503, 0x0504, 0x0505, 0x0506, 0x0507,
-        0x0508, 0x0509, 0x0520, 0x0521, 0x0522, 0x0523 -> true
+        0x0508, 0x0509, 0x050e, 0x0520, 0x0521, 0x0522, 0x0523 -> true
         else -> false
     }
 
@@ -84,74 +86,150 @@ object CardParser {
         var authority: String? = null
         var lastDownload: Long? = null
 
+        // Імена: ген1 — EF 0002 Identification (прізвище@0, ім'я@36);
+        //        ген2 — EF 0002 це чіп, а імена в EF 0520 Identification (прізвище@65, ім'я@101).
         files[FID_IDENTIFICATION]?.let { ef ->
             if (ef.size >= 72) {
-                surname = decodeName(ef, 0, 36)
-                firstNames = decodeName(ef, 36, 36)
+                surname = decodeName(ef, 0, 36)?.takeIf { plausibleText(it) }
+                firstNames = decodeName(ef, 36, 36)?.takeIf { plausibleText(it) }
             }
         }
         files[FID_DRIVING_LICENCE]?.let { ef ->
-            // Нація (1) + номер (13) + орган видачі (36).
-            if (ef.size >= 50) {
-                authority = decodeName(ef, 14, 36)
+            if (surname == null && ef.size >= 137) {
+                surname = decodeName(ef, 65, 36)?.takeIf { plausibleText(it) }
+                firstNames = firstNames ?: decodeName(ef, 101, 36)?.takeIf { plausibleText(it) }
             }
-        }
-        files[FID_CARD_DOWNLOADING]?.let { ef ->
-            if (ef.size >= 5) {
-                lastDownload = epochSec(ef, 0)
-            }
-        }
-        val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it) } ?: emptyList()
-        return CardInfo(surname, firstNames, authority, lastDownload, dailies, files.size)
-    }
-
-    /** Добові записи EF 0504: [Datef 2Б][активність до покриття 1440 хв] × N. */
-    fun parseDailyActivities(ef: ByteArray): List<DailyActivity> {
-        val result = ArrayList<DailyActivity>()
-        var i = 0
-        while (i + 2 <= ef.size && result.size < 40) {
-            val day = ((ef[i].toInt() shr 3) and 0x1F)
-            val month = (((ef[i].toInt() and 0x07) shl 1) or ((ef[i + 1].toInt() shr 7) and 0x01))
-            val year = 1985 + (ef[i + 1].toInt() and 0x7F)
-            if (day !in 1..31 || month !in 1..12 || year !in 1985..2127) break
-            i += 2
-
-            val timeline = IntArray(1440) { -1 }
-            var minute = 0
-            var segments = 0
-            while (minute < 1440 && i < ef.size && segments < 1000) {
-                val b = ef[i].toInt() and 0xFF
-                i++
-                segments++
-                val newActivity: Boolean
-                val type: Int
-                val slots: Int
-                if (b and 0x80 != 0) {
-                    newActivity = true
-                    type = (b shr 4) and 0x03
-                    slots = (((b and 0x40) shr 3) or (b and 0x0F)) + 1
-                } else {
-                    newActivity = false
-                    type = -1
-                    slots = b and 0x7F
-                    if (slots == 0) break // вирівнювальний байт — кінець добового запису
-                }
-                val minutes = slots * 2
-                repeat(minutes) {
-                    if (minute < 1440) {
-                        val t = if (newActivity) type
-                            else if (minute > 0) timeline[minute - 1] else 0
-                        timeline[minute++] = t.coerceIn(0, 3)
+            if (authority == null) {
+                // Орган видачі: ген2 Identification @17; варіанти для інших розкладок — @0 / @14.
+                for (off in intArrayOf(17, 0, 14)) {
+                    if (ef.size >= off + 36) {
+                        val t = decodeName(ef, off, 36)?.takeIf { plausibleText(it) }
+                        if (t != null) {
+                            authority = t
+                            break
+                        }
                     }
                 }
             }
-            var driving = 0; var available = 0; var work = 0; var rest = 0
-            for (t in timeline) when (t) {
-                3 -> driving++; 1 -> available++; 2 -> work++; 0 -> rest++
-            }
-            result.add(DailyActivity(day, month, year, driving, available, work, rest, timeline))
         }
+        files[0x0521]?.let { ef ->
+            // Ген2 EF 0521 Driver Licence Info: орган видачі @0 (36 Б).
+            if (authority == null && ef.size >= 36) {
+                authority = decodeName(ef, 0, 36)?.takeIf { plausibleText(it) }
+            }
+        }
+        files[FID_CARD_DOWNLOAD]?.let { ef ->
+            // EF 050e Card_Download: LastCardDownload — TimeReal 4Б (unix).
+            if (ef.size >= 4) lastDownload = epochSec(ef, 0).takeIf { it > 631152000L }
+        }
+        val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it) } ?: emptyList()
+
+        if (lastDownload == null && dailies.isNotEmpty()) {
+            // Немає EF 050e — беремо дату найсвіжішого денного запису.
+            val newest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }!!
+            val c = Calendar.getInstance()
+            c.clear()
+            c.set(newest.year, newest.month - 1, newest.day, 23, 59, 0)
+            lastDownload = c.timeInMillis / 1000
+        }
+        return CardInfo(surname, firstNames, authority, lastDownload, dailies, files.size)
+    }
+
+    /**
+     * EF 0504: кільцевий буфер денних записів. Йдемо від найновішого запису назад
+     * через довжини записів (кожен запис містить довжину попереднього), як у еталонних парсерів.
+     */
+    fun parseDailyActivities(ef: ByteArray): List<DailyActivity> {
+        val result = ArrayList<DailyActivity>()
+        if (ef.size < 12) return result
+        val buf = ef.copyOfRange(4, ef.size)
+        if (buf.size < 12) return result
+
+        val newestPtr = be16(ef, 2)
+        val oldestPtr = be16(ef, 0)
+        var pos = when {
+            newestPtr in 0..(buf.size - 12) -> newestPtr
+            oldestPtr in 0..(buf.size - 12) -> oldestPtr
+            else -> 0
+        }
+
+        val seen = HashSet<Int>()
+        var guard = 0
+        while (guard++ < 64) {
+            if (pos < 0 || pos + 12 > buf.size) break
+            if (!seen.add(pos)) break
+            val prevLen = be16(buf, pos)
+            val currLen = be16(buf, pos + 2)
+            if (currLen < 12 || currLen > 8192 || pos + currLen > buf.size) break
+            val dateSec = u32(buf, pos + 4)
+            val distanceKm = be16(buf, pos + 10)
+            val daily = buildDaily(dateSec, distanceKm, buf, pos + 12, currLen - 12) ?: break
+            result.add(daily)
+            if (prevLen <= 0 || prevLen > buf.size) break
+            pos -= prevLen
+            if (pos < 0) pos += buf.size // перехід через край кільцевого буфера
+        }
+        result.reverse() // від найдавнішого до найновішого
         return result
+    }
+
+    /** Розшифровує один денний запис: дату, пробіг і хвилинну шкалу активності. */
+    private fun buildDaily(
+        dateSec: Long,
+        distanceKm: Int,
+        buf: ByteArray,
+        offset: Int,
+        bytesLen: Int
+    ): DailyActivity? {
+        if (dateSec < 631152000L || dateSec > System.currentTimeMillis() / 1000 + 172800L) return null
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = dateSec * 1000
+
+        val timeline = IntArray(1440) { -1 }
+        val wordCount = bytesLen / 2
+        if (wordCount <= 0) return null
+
+        var prevMinute = 0
+        var prevType = 0
+        for (w in 0 until wordCount) {
+            val v = be16(buf, offset + w * 2)
+            val type = (v shr 11) and 0x03
+            val minute = (v and 0x07FF).coerceAtMost(1440)
+            if (w == 0) {
+                // Перше слово — статус на 00:00.
+                prevType = type
+                prevMinute = minute
+                continue
+            }
+            var m = if (minute < prevMinute) prevMinute else minute
+            while (prevMinute < m) {
+                if (prevMinute in 0..1439) timeline[prevMinute] = prevType
+                prevMinute++
+            }
+            prevType = type
+        }
+        // Остання зміна діє до півночі.
+        var m = prevMinute
+        while (m < 1440) {
+            if (timeline[m] == -1) timeline[m] = prevType
+            m++
+        }
+
+        var driving = 0; var available = 0; var work = 0; var rest = 0
+        for (t in timeline) when (t) {
+            3 -> driving++; 1 -> available++; 2 -> work++; 0 -> rest++
+        }
+        return DailyActivity(
+            day = cal.get(Calendar.DAY_OF_MONTH),
+            month = cal.get(Calendar.MONTH) + 1,
+            year = cal.get(Calendar.YEAR),
+            drivingMinutes = driving,
+            availableMinutes = available,
+            workMinutes = work,
+            restMinutes = rest,
+            distanceKm = distanceKm,
+            timeline = timeline
+        )
     }
 
     /** Найсвіжіший запис дня (найбільша дата, не пізніше сьогодні). */
@@ -172,20 +250,27 @@ object CardParser {
         if (end == offset) return null
         val hasCyrillic = (offset until end).any { k ->
             val v = data[k].toInt() and 0xFF
-            v in 0xC0..0xFF || v in 0xA8..0xA9 || v in 0xE0..0xFF
+            v in 0xC0..0xFF || v in 0xA8..0xA9
         }
         val charset = if (hasCyrillic) charset("windows-1251") else Charsets.ISO_8859_1
-        return String(data, offset, end - offset, charset).trim()
+        return String(data, offset, end - offset, charset).trim().ifEmpty { null }
     }
 
-    /** TimeReal: 4 Б unix-time (BE) + 1 Б зсув. */
-    private fun epochSec(data: ByteArray, offset: Int): Long {
-        val t = ((data[offset].toLong() and 0xFF) shl 24) or
+    /** Текст правдоподібний, якщо складається переважно з літер (відсіює бинарний сміття). */
+    private fun plausibleText(s: String): Boolean {
+        if (s.length < 2) return false
+        val letters = s.count { it.isLetter() }
+        return letters >= 2 && letters * 3 >= s.length * 2
+    }
+
+    /** TimeReal: 4 Б unix-time (BE). */
+    private fun epochSec(data: ByteArray, offset: Int): Long = u32(data, offset)
+
+    private fun u32(data: ByteArray, offset: Int): Long =
+        ((data[offset].toLong() and 0xFF) shl 24) or
             ((data[offset + 1].toLong() and 0xFF) shl 16) or
             ((data[offset + 2].toLong() and 0xFF) shl 8) or
             (data[offset + 3].toLong() and 0xFF)
-        return t
-    }
 
     private fun be16(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)

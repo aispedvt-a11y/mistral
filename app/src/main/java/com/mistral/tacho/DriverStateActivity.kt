@@ -87,9 +87,9 @@ class DriverStateActivity : AppCompatActivity() {
                 info.dailyActivities.take(5).forEach { d ->
                     logLine(
                         String.format(
-                            "День %02d.%02d.%04d: водіння %d хв, робота %d хв, доступний %d хв, відпочинок %d хв",
+                            "День %02d.%02d.%04d: водіння %d хв, робота %d хв, доступний %d хв, відпочинок %d хв, пробіг %d км",
                             d.day, d.month, d.year, d.drivingMinutes, d.workMinutes,
-                            d.availableMinutes, d.restMinutes
+                            d.availableMinutes, d.restMinutes, d.distanceKm
                         )
                     )
                 }
@@ -352,7 +352,9 @@ class DriverStateActivity : AppCompatActivity() {
             return
         }
         dailyDriving.text = String.format(
-            "Денне водіння: %d год %02d хв", daily.drivingMinutes / 60, daily.drivingMinutes % 60
+            "Денне водіння: %d год %02d хв%s",
+            daily.drivingMinutes / 60, daily.drivingMinutes % 60,
+            if (daily.distanceKm > 0) " • пробіг ${daily.distanceKm} км" else ""
         )
         val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
         dailyLeft.text = when {
@@ -370,18 +372,34 @@ class DriverStateActivity : AppCompatActivity() {
         strip.invalidate()
     }
 
+    /** Якщо дані картки не за сьогодні — позначаємо, на яку дату вони актуальні. */
+    private fun referenceDateSuffix(info: CardParser.CardInfo): String {
+        val last = info.dailyActivities.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
+            ?: return ""
+        val now = java.util.Calendar.getInstance()
+        val today = now.get(java.util.Calendar.YEAR) * 10000 +
+            (now.get(java.util.Calendar.MONTH) + 1) * 100 +
+            now.get(java.util.Calendar.DAY_OF_MONTH)
+        val key = last.year * 10000 + last.month * 100 + last.day
+        return if (key == today) ""
+        else String.format(" (дані станом на %02d.%02d.%04d)", last.day, last.month, last.year)
+    }
+
     /** Тижнева аналітика та стан відпочинку — все з добових записів картки. */
     private fun renderWeekStats(info: CardParser.CardInfo) {
         try {
-            val stats = CardAnalytics.analyze(info.dailyActivities, java.util.Calendar.getInstance())
+            val stats = CardAnalytics.analyze(info.dailyActivities)
 
             weekDrivingText.text = String.format(
                 "Тижневе водіння: %d год %02d хв", stats.weekDrivingMin / 60, stats.weekDrivingMin % 60
             )
             val weekLeft = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
+            val periodSuffix = referenceDateSuffix(info)
             weekLeftText.text = when {
-                weekLeft <= 0 -> "Тижневий ліміт 56 год ВИЧЕРПАНО"
-                else -> String.format("Залишок тижня: %d год %02d хв з 56:00", weekLeft / 60, weekLeft % 60)
+                weekLeft <= 0 -> "Тижневий ліміт 56 год ВИЧЕРПАНО$periodSuffix"
+                else -> String.format(
+                    "Залишок тижня: %d год %02d хв з 56:00%s", weekLeft / 60, weekLeft % 60, periodSuffix
+                )
             }
             weekLeftText.setTextColor(
                 if (weekLeft <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)

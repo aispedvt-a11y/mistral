@@ -63,9 +63,22 @@ object CardAnalytics {
         return n
     }
 
+    /**
+     * Аналітика з прив'язкою до періоду даних картки (а не до «сьогодні»):
+     * імпортований старий файл показує статистику свого тижня, а не нулі.
+     */
+    fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
+        if (dailies.isEmpty()) return analyze(dailies, Calendar.getInstance())
+        val last = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }!!
+        val ref = Calendar.getInstance()
+        ref.clear()
+        ref.firstDayOfWeek = Calendar.MONDAY
+        ref.set(last.year, last.month - 1, last.day)
+        return analyze(dailies, ref)
+    }
+
     fun analyze(dailies: List<CardParser.DailyActivity>, now: Calendar): Stats {
         if (dailies.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null)
-
         val nowWeek = weekId(now)
         val nowWeekYear = now.get(Calendar.YEAR)
         val prevWeekCal = (now.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
