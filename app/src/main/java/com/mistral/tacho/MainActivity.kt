@@ -314,7 +314,34 @@ class MainActivity : AppCompatActivity() {
             try {
                 // Крок 2а: розбудження сесії (TesterPresent) + перевірка нерухомості.
                 appendLog("Розбудження сесії і перевірка нерухомості…")
-                LiveReader(link).wakeAndAssertStationary()
+                // З'єднання могло бути вже закрите (після вкладки «Стан водія», яка
+                // розриває GATT у finally) — обов'язково відновлюємо канал перед пробудженням.
+                if (!link.isConnected) {
+                    appendLog("Відновлення з'єднання (канал: діагностика (LIVE))…")
+                    link.connect(device, TachographLink.Channel.DIAGNOSTICS)
+                }
+                // Пробудження сесії з повторами: перший TesterPresent після підключення
+                // іноді втрачається, а старе GATT-з'єднання може бути мертвим.
+                for (attempt in 1..3) {
+                    try {
+                        LiveReader(link).wakeAndAssertStationary()
+                        break
+                    } catch (e: IllegalStateException) {
+                        val transient = e.message?.let {
+                            it.contains("ТАЙМАУТ") || it.contains("не відповів")
+                        } == true
+                        appendLog("Пробудження: спроба $attempt з 3 не вдалася (${e.message})")
+                        if (!transient || attempt == 3) throw e
+                        // Мертве з'єднання — перевідкриваємо канал заново.
+                        try {
+                            link.disconnectQuietly()
+                        } catch (_: Exception) {
+                        }
+                        delay(2_000)
+                        appendLog("Повторне підключення (канал: діагностика (LIVE))…")
+                        link.connect(device, TachographLink.Channel.DIAGNOSTICS)
+                    }
+                }
 
                 // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
                 appendLog("Закриття LIVE-каналу…")
