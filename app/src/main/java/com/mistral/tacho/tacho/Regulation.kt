@@ -54,6 +54,8 @@ object Regulation {
         val restElapsedMin: Int?,
         val restTo9Min: Int?,
         val restTo11Min: Int?,
+        // Варіанти дій зараз
+        val options: List<String>,
         // Бюлетень чесності
         val notes: List<String>
     )
@@ -166,7 +168,7 @@ object Regulation {
                         options.add("Доступне подовження до 10:00 (використано ${extendedUsed}/2 цього тижня).")
                     } else if (extendedUsed != null) {
                         options.add("Подовжені дні 10:00 вичерпано (2/2) — сьогодні межа 9:00.")
-                    }
+                    } else Unit
                 } ?: notes.add("Денне водіння невідоме: F99A не відповів, свіжої картки немає.")
                 weeklyUsed?.let { w ->
                     options.add("Тиждень: ${hm(w)} з 56:00 — лишилось ${hm(weeklyLeft ?: 0)}.")
@@ -256,6 +258,7 @@ object Regulation {
             restElapsedMin = pauseElapsed,
             restTo9Min = restTo9,
             restTo11Min = restTo11,
+            options = options.toList(),
             notes = notes
         )
     }
