@@ -337,7 +337,8 @@ class MainActivity : AppCompatActivity() {
                             link.disconnectQuietly()
                         } catch (_: Exception) {
                         }
-                        delay(2_000)
+                        // DTCO вимагає паузу, інакше не видає нові кредити на новому з'єднанні.
+                        delay(TachographLink.RECONNECT_PAUSE_MS)
                         appendLog("Повторне підключення (канал: діагностика (LIVE))…")
                         link.connect(device, TachographLink.Channel.DIAGNOSTICS)
                     }

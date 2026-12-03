@@ -227,6 +227,16 @@ class TachographLink(context: Context) {
 
     suspend fun connect(device: BluetoothDevice, channel: Channel = Channel.DOWNLOAD) {
         stopScan()
+        // DTCO не видає нові кредити, якщо попереднє з'єднання не закрите і пауза замала
+        // (спостереження з логів: успіх лише через ~20-60 с після попередньої сесії).
+        if (gatt != null || connectedDevice != null) {
+            log("Закриваю попереднє з'єднання; пауза перед новим (вимога тахографа)…")
+            try {
+                disconnectQuietly()
+            } catch (_: Exception) {
+            }
+            kotlinx.coroutines.delay(RECONNECT_PAUSE_MS)
+        }
         ensureBonded(device)
         this.channel = channel
         log("Підключення до ${device.name ?: device.address} (канал: ${channel.label})…")
@@ -778,5 +788,8 @@ class TachographLink(context: Context) {
         private const val UDS_TIMEOUT_MS = 4_000L
         private const val UDS_DEADLINE_MS = 30_000L
         private const val P3_GUARD_MS = 100L
+
+        /** Пауза перед новим GATT-з'єднанням, якщо попереднє ще було відкрите. */
+        const val RECONNECT_PAUSE_MS = 15_000L
     }
 }

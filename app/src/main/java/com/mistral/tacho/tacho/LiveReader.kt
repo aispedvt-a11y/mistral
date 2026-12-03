@@ -12,7 +12,8 @@ import kotlinx.coroutines.delay
 class LiveReader(private val link: TachographLink) {
 
     /** DID, які цей тахограф мовчки ігнорує — пам'ять лише на одну LIVE-сесію. */
-    private val silentDids = HashSet<Int>()
+    /** DID, які цей тахограф мовчки ігнорує — памӆть на весь процес застосунку. */
+    private val silentDids get() = Companion.SILENT_DIDS
 
     data class LiveState(
         val activity: String?,
@@ -118,6 +119,8 @@ class LiveReader(private val link: TachographLink) {
 
     companion object {
         private const val SETTLE_AFTER_TESTER_PRESENT_MS = 1_000L
+
+        private val SILENT_DIDS = java.util.Collections.synchronizedSet(HashSet<Int>())
 
     }
 }
