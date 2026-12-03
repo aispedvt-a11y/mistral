@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        link = TachographLink(this)
+        link = TachographLink.getInstance(this)
         link.logger = TachographLink.Logger { msg -> runOnUiThread { appendLog(msg) } }
 
         statusText = findViewById(R.id.statusText)

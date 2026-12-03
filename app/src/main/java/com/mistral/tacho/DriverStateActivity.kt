@@ -129,7 +129,7 @@ class DriverStateActivity : AppCompatActivity() {
             ?: getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
                 .getString(MainActivity.KEY_LAST_DEVICE, null)
 
-        link = TachographLink(this)
+        link = TachographLink.getInstance(this)
         link.logger = TachographLink.Logger { msg -> runOnUiThread { logLine(msg) } }
 
         statusText = findViewById(R.id.dsStatusText)
@@ -206,6 +206,7 @@ class DriverStateActivity : AppCompatActivity() {
         lifecycleScope.launch {
             var speedKmh: Double? = null
             var live: LiveReader.LiveState? = null
+            val sid = link.currentSessionId
             try {
                 val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
                     ?: throw IllegalStateException("Bluetooth недоступний на цьому пристрої")
@@ -229,9 +230,12 @@ class DriverStateActivity : AppCompatActivity() {
                 delay(180_000L)
                 logLine("\u0422\u0438\u0445\u0435 \u043F\u0440\u043E\u0441\u043B\u0443\u0445\u043E\u0432\u0443\u0432\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E")
 
-                try {
-                    link.closeFlowControl()
-                } catch (_: Exception) {
+                // Якщо з'єднання перехопив iнший екран (зчитування картки) — не втручаємось.
+                if (sid == link.currentSessionId) {
+                    try {
+                        link.closeFlowControl()
+                    } catch (_: Exception) {
+                    }
                 }
             } catch (e: Exception) {
                 statusText.text = "ПОМИЛКА ЗВ'ЯЗКУ"
@@ -245,9 +249,12 @@ class DriverStateActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
             } finally {
-                try {
-                    link.disconnectQuietly()
-                } catch (_: Exception) {
+                // Не розриваємо GATT, який вже використовується новою сесiєю (зчитування картки).
+                if (sid == link.currentSessionId) {
+                    try {
+                        link.disconnectQuietly()
+                    } catch (_: Exception) {
+                    }
                 }
                 refreshButton.isEnabled = true
                 refreshInProgress.set(false)

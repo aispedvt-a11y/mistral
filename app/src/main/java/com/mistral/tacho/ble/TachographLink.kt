@@ -71,6 +71,13 @@ class TachographLink(context: Context) {
     var channel: Channel = Channel.DOWNLOAD
 
     private val appContext: Context = context.applicationContext
+
+    /**
+     * Iдентифiкатор поточної сесiї з'єднання: зростає на 1 з кожним connect().
+     * Екрани використовують його, щоб не закрити GATT, перехоплений iншим екраном.
+     */
+    private val sessionCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    val currentSessionId: Long get() = sessionCounter.get()
     private val adapter: BluetoothAdapter?
         get() = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -227,6 +234,7 @@ class TachographLink(context: Context) {
 
     suspend fun connect(device: BluetoothDevice, channel: Channel = Channel.DOWNLOAD) {
         stopScan()
+        sessionCounter.incrementAndGet()
         // DTCO не видає нові кредити, якщо попереднє з'єднання не закрите і пауза замала
         // (спостереження з логів: успіх лише через ~20-60 с після попередньої сесії).
         if (gatt != null || connectedDevice != null) {
@@ -768,6 +776,18 @@ class TachographLink(context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var sharedInstance: TachographLink? = null
+
+        /**
+         * Спiльний екземпляр на весь застосунок: головний екран i вкладка "Стан водiя"
+         * працюють з одним GATT-з'єднанням. Два паралельнi з'єднання DTCO не tolerated.
+         */
+        fun getInstance(context: Context): TachographLink =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: TachographLink(context).also { sharedInstance = it }
+            }
+
         val UUID_DOWNLOAD_SERVICE: UUID = UUID.fromString("eef90782-55dd-4388-b80b-695aba7a69b5")
         val UUID_FIFO: UUID = UUID.fromString("29d3a479-1592-47df-80a4-afa742d369bb")
         val UUID_CREDITS: UUID = UUID.fromString("db9c4128-bff3-41fe-a306-fb6f9a8aeb2d")
