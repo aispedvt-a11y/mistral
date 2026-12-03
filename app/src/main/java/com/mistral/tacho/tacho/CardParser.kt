@@ -54,23 +54,45 @@ object CardParser {
     }
 
     /** Розрізає злитий payload на EF-файли з повторною синхронізацією при збоях. */
+    /**
+     * .ddd = TLV-послідність елементарних файлів.
+     * Стандартний заголовок (Reg. 2016/799, див. еталонні проєкти): [FID:2][suffix:1][LEN:2].
+     * Автоматично визначаємо формат: обидва варіанти (5 б / 4 б) пробуємо парсити,
+     * обираємо той, що читається чисто до кінця потоку з правдоподібними FID.
+     */
     fun splitFiles(data: ByteArray): Map<Int, ByteArray> {
+        val byFive = parseTlvStream(data, headerLen = 5)
+        val byFour = parseTlvStream(data, headerLen = 4)
+        return when {
+            byFive.second -> byFive.first
+            byFour.second -> byFour.first
+            byFive.first.size >= byFour.first.size -> byFive.first
+            else -> byFour.first
+        }
+    }
+
+    /** Повертає (файли, чисто-до-кінця). Блоки даних (suffix 0x00) мають пріоритет над підписами. */
+    private fun parseTlvStream(data: ByteArray, headerLen: Int): Pair<Map<Int, ByteArray>, Boolean> {
         val files = HashMap<Int, ByteArray>()
         var i = 0
         var resyncs = 0
-        while (i + 4 <= data.size) {
+        while (i + headerLen <= data.size) {
             val fid = be16(data, i)
-            val len = be16(data, i + 2)
-            if (len > 0 && i + 4 + len <= data.size && isPlausibleFid(fid)) {
-                files[fid] = data.copyOfRange(i + 4, i + 4 + len)
-                i += 4 + len
+            val len = if (headerLen == 5) be16(data, i + 3) else be16(data, i + 2)
+            if (len > 0 && i + headerLen + len <= data.size && isPlausibleFid(fid)) {
+                val type = if (headerLen == 5) data[i + 2].toInt() and 0xFF else 0
+                val existing = files[fid]
+                if (existing == null || type == 0x00) {
+                    files[fid] = data.copyOfRange(i + headerLen, i + headerLen + len)
+                }
+                i += headerLen + len
             } else {
                 i += 1
                 resyncs++
-                if (resyncs > data.size) break
+                if (resyncs > data.size) return files to false
             }
         }
-        return files
+        return files to (i == data.size && files.isNotEmpty())
     }
 
     private fun isPlausibleFid(fid: Int): Boolean = when (fid) {

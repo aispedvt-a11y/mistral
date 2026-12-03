@@ -198,6 +198,7 @@ class DriverStateActivity : AppCompatActivity() {
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!hasPermission) {
             statusText.text = "Немає дозволу Bluetooth"
+            refreshInProgress.set(false)
             return
         }
         refreshButton.isEnabled = false
@@ -220,6 +221,15 @@ class DriverStateActivity : AppCompatActivity() {
                 if (speedResp != null) {
                     val check = Uds.classifySpeed(speedResp)
                     if (check.valid) speedKmh = Uds.speedKmh(check.payload)
+                }
+
+                // Показ даних ОДРАЗУ після читання (раніше render стояв після 3-хв паузи).
+                live?.let {
+                    try {
+                        render(it, speedKmh)
+                    } catch (e: Exception) {
+                        logLine("Помилка показу даних: ${e.message}")
+                    }
                 }
 
                 // Тихе прослуховування виробничого push-каналу: тримаємо GATT відкритим,
@@ -258,13 +268,6 @@ class DriverStateActivity : AppCompatActivity() {
                 }
                 refreshButton.isEnabled = true
                 refreshInProgress.set(false)
-            }
-            live?.let {
-                try {
-                    render(it, speedKmh)
-                } catch (e: Exception) {
-                    logLine("Помилка показу даних: ${e.message}")
-                }
             }
         }
     }

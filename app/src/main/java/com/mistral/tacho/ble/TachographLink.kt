@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -117,7 +118,7 @@ class TachographLink(context: Context) {
 
     /** Час останньої відповіді тахографа — для P3-паузи перед наступним надсиланням. */
     @Volatile
-    private var lastVuResponseAt = 0L
+    @Volatile private var lastVuResponseAt = 0L
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
@@ -202,11 +203,11 @@ class TachographLink(context: Context) {
                 when (state) {
                     BluetoothDevice.BOND_BONDED -> {
                         log("Системний паринг успішний")
-                        bondState.set(Unit)
+                        resumeBondWaiter()
                     }
                     BluetoothDevice.BOND_NONE -> {
                         log("Системний паринг не вдався")
-                        bondState.set(Unit)
+                        resumeBondWaiter()
                     }
                 }
             }
@@ -237,8 +238,13 @@ class TachographLink(context: Context) {
         }
     }
 
-    private val bondState = AtomicReference<Unit?>(null)
     private val bondContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
+
+    private fun resumeBondWaiter() {
+        bondContinuation.getAndSet(null)?.let { c ->
+            if (c.isActive) c.resume(Unit)
+        }
+    }
 
     suspend fun connect(device: BluetoothDevice, channel: Channel = Channel.DOWNLOAD) {
         stopScan()
@@ -543,6 +549,7 @@ class TachographLink(context: Context) {
     /** FIFO notification: ITS packet -> assembler -> receiver; window estimate decremented,
      *  topped up to 32 between complete messages (proven tachoextract scheme). */
     private fun handleFifo(value: ByteArray) {
+        lastVuResponseAt = System.currentTimeMillis()
         // Proven working scheme (reference project tachoextract): track our own receive
         // window estimate (credits granted minus packets received) and top it up back to
         // the target ONLY between complete ITS messages - never mid-message. Granting
@@ -775,6 +782,7 @@ class TachographLink(context: Context) {
         writeMutex.withLock {
             suspendCancellableCoroutine { cont ->
                 writeQueue.add(cont)
+                cont.invokeOnCancellation { writeQueue.remove(cont) }
                 @Suppress("DEPRECATION")
                 c.value = chunk
                 @Suppress("DEPRECATION")
