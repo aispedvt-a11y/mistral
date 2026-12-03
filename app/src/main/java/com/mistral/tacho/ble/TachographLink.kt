@@ -100,8 +100,13 @@ class TachographLink(context: Context) {
     private val receiveWindowLock = Object()
     private var receiveWindow = 0
     private val creditTopUpPending = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val creditWindow = 8
-    private val creditLowWater = 2
+
+    // Proven working scheme (reference project tachoextract): initial receive window 32,
+    // top-up back to 32 whenever the estimate drops to 8 or below. The VU needs a healthy
+    // transmit window to answer RequestUpload and to stream the card download; keeping it
+    // at 1 (previous scheme) starves the VU and stalls step 3/6.
+    private val creditWindow = 32
+    private val creditLowWater = 8
 
     private val pendingRx = AtomicReference<CancellableContinuation<ByteArray>?>(null)
     private val writeQueue = ConcurrentLinkedQueue<CancellableContinuation<Unit>>()
@@ -345,8 +350,10 @@ class TachographLink(context: Context) {
                 try {
                     enableIndications(creditsChar!!)
                     enableIndications(fifoChar!!)
+                    writeCredit(creditWindow)
+                    synchronized(receiveWindowLock) { receiveWindow = creditWindow }
                     writeCredit(1)
-                    log("Flow-control відкрито (початковий кредит 1)")
+                    log("Flow-control \u0432\u0456\u0434\u043a\u0440\u0438\u0442\u043e (\u0432\u0456\u043a\u043d\u043e " + creditWindow + " \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432)")
                     // Некритично: підписка на виробничий push-канал живих даних.
                     try {
                         subscribeLiveData(g)
@@ -530,29 +537,56 @@ class TachographLink(context: Context) {
         }
     }
 
-    /** FIFO notification: пакет ITS → асемблер → одержувач повідомлення; віддаємо кредит назад. */
+    /** FIFO notification: ITS packet -> assembler -> receiver; window estimate decremented,
+     *  topped up to 32 between complete messages (proven tachoextract scheme). */
     private fun handleFifo(value: ByteArray) {
-        // Кредит 1 на пакет: DTCO-KN 7631K зриває передачу, коли отримує кредит >1
-        // посеред потоку (3 з 3 обривів стались одразу після поповнення вікна на 6).
-        scope.launch {
-            try {
-                writeCredit(1)
-            } catch (_: Exception) {
-            }
-        }
-        log("◀ FIFO ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
+        // Proven working scheme (reference project tachoextract): track our own receive
+        // window estimate (credits granted minus packets received) and top it up back to
+        // the target ONLY between complete ITS messages - never mid-message. Granting
+        // multi-credit top-ups mid-message aborts DTCO-KN transfers; starving the window
+        // stalls RequestUpload (VU has no credits left to answer).
+        synchronized(receiveWindowLock) { receiveWindow -= 1 }
+        log("\u25c0 FIFO ${value.size} \u0411: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
         val assembled = itsAssembler.push(value)
         when (assembled) {
             is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Pending -> {}
             is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Invalid -> {
-                log("ITS: некоректний фрагмент (${assembled.reason})")
+                log("ITS: \u043d\u0435\u043a\u043e\u0440\u0435\u043a\u0442\u043d\u0438\u0439 \u0444\u0440\u0430\u0433\u043c\u0435\u043d\u0442 (${assembled.reason})")
+                maybeTopUpCredits()
             }
             is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Complete -> {
                 val message = assembled.message
-                log("Повідомлення зібрано (${message.size} Б)")
+                log("\u041f\u043e\u0432\u0456\u0434\u043e\u043c\u043b\u0435\u043d\u043d\u044f \u0437\u0456\u0431\u0440\u0430\u043d\u043e (${message.size} \u0411)")
                 pendingRx.getAndSet(null)?.let { c ->
                     if (c.isActive) c.resume(message)
                 }
+                maybeTopUpCredits()
+            }
+        }
+    }
+
+    /**
+     * \u041f\u043e\u043f\u043e\u0432\u043d\u0435\u043d\u043d\u044f \u0432\u0456\u043a\u043d\u0430 \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432 \u0434\u043b\u044f \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u0430:
+     * \u043a\u043e\u043b\u0438 \u043e\u0446\u0456\u043d\u043a\u0430 \u043f\u0430\u0434\u0430\u0454 \u0434\u043e low-water (8) - \u0434\u043e\u043f\u043e\u0432\u043d\u044e\u0454\u043c\u043e \u0434\u043e \u0437\u0430\u043f\u043b\u0430\u043d\u043e\u0432\u0430\u043d\u043e\u0457 \u0432\u0435\u043b\u0438\u0447\u0438\u043d\u0438 (32).
+     * \u0412\u0438\u043a\u043b\u0438\u043a\u0430\u0454\u0442\u044c\u0441\u044f \u043b\u0438\u0448\u0435 \u043d\u0430 \u043c\u0435\u0436\u0430\u0445 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u0438\u0445 ITS-\u043f\u043e\u0432\u0456\u0434\u043e\u043c\u043b\u0435\u043d\u044c.
+     */
+    private fun maybeTopUpCredits() {
+        var need: Int
+        synchronized(receiveWindowLock) {
+            if (receiveWindow > creditLowWater) return
+            need = creditWindow - receiveWindow
+        }
+        if (need <= 0) return
+        if (!creditTopUpPending.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                writeCredit(need)
+                synchronized(receiveWindowLock) { receiveWindow += need }
+                log("\u25b6 \u043a\u0440\u0435\u0434\u0438\u0442\u0438 \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u0443: $need (\u0432\u0456\u043a\u043d\u043e ${receiveWindow})")
+            } catch (e: Exception) {
+                log("\u041f\u043e\u043c\u0438\u043b\u043a\u0430 \u043f\u043e\u043f\u043e\u0432\u043d\u0435\u043d\u043d\u044f \u0432\u0456\u043a\u043d\u0430 \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                creditTopUpPending.set(false)
             }
         }
     }
