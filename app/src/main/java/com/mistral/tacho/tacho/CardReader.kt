@@ -23,6 +23,14 @@ class CardReader(private val link: TachographLink) {
         /** P2 max за регламентом (Додаток 7): стільки VU має відповісти на запит. */
         private const val P2_TIMEOUT_MS = 5_000L
 
+        /**
+         * RequestUpload на DTCO-KN 7631K відповідає значно пізніше P2: запит приймається
+         * (анімація на дисплеї, кредит повертається), але відповідь йде пізніше 5 с.
+         * Робочий зразок (tachoextract) чекає 30 с і НЕ перепрошує запит — повторні
+         * RequestUpload обривають підготовку передачѓ на боці VU («аварія трансмісії 12»).
+         */
+        private const val UPLOAD_RESPONSE_TIMEOUT_MS = 30_000L
+
         /** Пауза після StartCommunication: тахограф може бути зайнятий підготовкою завантаження. */
         private const val SESSION_SETTLE_MS = 1_000L
 
@@ -82,10 +90,19 @@ class CardReader(private val link: TachographLink) {
             throw IllegalStateException("StartDiagnosticSession: параметр не 81")
         }
 
-        onProgress("Крок 3/6: запит на завантаження…")
+        onProgress("Крок 3/6: запит на завантаження (чекаємо до 30 с, не перериваємо)…")
+        // Один запит і довге очікування: повторні RequestUpload обривають підготовку
+        // передачі на боці VU і приводять до блокування "аварія трансмісії 12".
         val uploadResult = requirePositive(
             "RequestUpload",
-            sendWithRetries("RequestUpload", Ddp.REQUEST_UPLOAD, 0x35, onProgress),
+            sendWithRetries(
+                "RequestUpload",
+                Ddp.REQUEST_UPLOAD,
+                0x35,
+                onProgress,
+                timeoutMs = UPLOAD_RESPONSE_TIMEOUT_MS,
+                maxAttempts = 1
+            ),
             0x35
         )
         if (!(uploadResult.data.size >= 3 &&
@@ -206,14 +223,16 @@ class CardReader(private val link: TachographLink) {
         label: String,
         message: ByteArray,
         requestSid: Int,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        timeoutMs: Long = P2_TIMEOUT_MS,
+        maxAttempts: Int = MAX_TRANSMISSIONS
     ): Ddp.Classified? {
         var last: Ddp.Classified? = null
-        for (attempt in 1..MAX_TRANSMISSIONS) {
-            if (attempt > 1) onProgress("$label: повтор $attempt/$MAX_TRANSMISSIONS (DDP_027)…")
-            last = link.sendSimple(message, requestSid, timeoutMs = P2_TIMEOUT_MS)
+        for (attempt in 1..maxAttempts) {
+            if (attempt > 1) onProgress("$label: повтор $attempt/$maxAttempts (DDP_027)…")
+            last = link.sendSimple(message, requestSid, timeoutMs = timeoutMs)
             if (last != null) return last
-            if (attempt < MAX_TRANSMISSIONS) delay(RETRY_GAP_MS)
+            if (attempt < maxAttempts) delay(RETRY_GAP_MS)
         }
         return null
     }
