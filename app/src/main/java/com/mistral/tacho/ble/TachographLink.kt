@@ -1,5 +1,7 @@
 package com.mistral.tacho.ble
 
+import com.mistral.tacho.AppLog
+
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -130,6 +132,7 @@ class TachographLink(context: Context) {
     val connectedName: String? get() = connectedDevice?.name ?: connectedDevice?.address
 
     private fun log(message: String) {
+        AppLog.log(message)
         logger?.log(message)
     }
 

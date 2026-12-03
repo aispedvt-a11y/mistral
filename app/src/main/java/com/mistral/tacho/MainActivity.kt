@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         link = TachographLink.getInstance(this)
-        link.logger = TachographLink.Logger { msg -> runOnUiThread { appendLog(msg) } }
+        link.logger = TachographLink.Logger { msg -> runOnUiThread { mirrorLog(msg) } }
 
         statusText = findViewById(R.id.statusText)
         modeText = findViewById(R.id.modeText)
@@ -447,7 +447,7 @@ class MainActivity : AppCompatActivity() {
         val header = "Mistral Tacho v$version | ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} | " +
             "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})\n" +
             "========================================\n"
-        return header + logBuilder.toString()
+        return header + AppLog.dump()
     }
 
     /** Надсилає лог у репозиторій (logs/latest.log). */
@@ -477,6 +477,16 @@ class MainActivity : AppCompatActivity() {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
         logBuilder.append("[").append(stamp).append("] ").append(message).append('\n')
+        AppLog.log(message)
         logText.text = logBuilder.toString()
     }
+
+    /** Only mirrors the BLE-level line on the screen: the shared AppLog already contains it. */
+    private fun mirrorLog(message: String) {
+        logBuilder.append("[").append(stamp()).append("] ").append(message).append('\n')
+        logText.text = logBuilder.toString()
+    }
+
+    private fun stamp(): String =
+        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
 }

@@ -130,7 +130,7 @@ class DriverStateActivity : AppCompatActivity() {
                 .getString(MainActivity.KEY_LAST_DEVICE, null)
 
         link = TachographLink.getInstance(this)
-        link.logger = TachographLink.Logger { msg -> runOnUiThread { logLine(msg) } }
+        link.logger = TachographLink.Logger { msg -> runOnUiThread { mirrorLog(msg) } }
 
         statusText = findViewById(R.id.dsStatusText)
         speedText = findViewById(R.id.dsSpeedText)
@@ -736,6 +736,12 @@ class DriverStateActivity : AppCompatActivity() {
     private fun colorOf(id: Int): Int = ContextCompat.getColor(this, id)
 
     private fun logLine(message: String) {
+        AppLog.log(message)
+        mirrorLog(message)
+    }
+
+    /** Only mirrors the BLE-level line on the screen: the shared AppLog already contains it. */
+    private fun mirrorLog(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
         logBuilder.append("[").append(stamp).append("] ").append(message).append('\n')
