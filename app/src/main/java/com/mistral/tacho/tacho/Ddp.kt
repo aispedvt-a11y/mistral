@@ -259,4 +259,34 @@ object Ddp {
     }
 
     data class TlvResult(val valid: Boolean, val count: Int, val reason: String?)
+
+    /**
+     * Толерантна валідація: приймає і стандартний DDP TLV ([FID:2][type:1][LEN:2], 5 Б),
+     * і застарілий формат [FID:2][LEN:2] (4 Б). Дані валідні, якщо ХОЧА БИ один
+     * формат читається чисто до кінця потоку. Повертає результат того формату,
+     * який пройшов (пріоритет — 5-байтний стандарт Додатку 11).
+     */
+    fun validateTlvLenient(payload: ByteArray): TlvResult {
+        val five = validateTlv(payload)
+        if (five.valid) return five
+        val four = validateTlv4(payload)
+        if (four.valid) return four
+        return five
+    }
+
+    /** Варіант validateTlv для 4-байтного заголовка [FID:2][LEN:2]. */
+    fun validateTlv4(payload: ByteArray): TlvResult {
+        var offset = 0
+        var count = 0
+        while (offset < payload.size) {
+            if (payload.size - offset < 4) return TlvResult(false, count, "обірваний заголовок")
+            val length = ((payload[offset + 2].toInt() and 0xFF) shl 8) or (payload[offset + 3].toInt() and 0xFF)
+            if (length == 0xFFFF) return TlvResult(false, count, "зарезервована довжина FFFF")
+            if (offset + 4 + length > payload.size) return TlvResult(false, count, "обірване значення")
+            count += 1
+            offset += 4 + length
+            if (count > 5000) return TlvResult(false, count, "забагато об'єктів")
+        }
+        return TlvResult(offset == payload.size, count, if (offset == payload.size) null else "довжина")
+    }
 }

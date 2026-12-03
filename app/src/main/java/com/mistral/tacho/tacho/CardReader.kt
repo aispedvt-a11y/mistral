@@ -122,7 +122,9 @@ class CardReader(private val link: TachographLink) {
         onProgress("Крок 6/6: закриття каналу…")
         requirePositive("StopCommunication", link.sendSimple(Ddp.STOP_COMMUNICATION, 0x82), 0x82)
 
-        val tlv = Ddp.validateTlv(transfer.payload)
+        // Толерантно: DTCO 4.1 віддає 5-байтний TLV ([FID][type][LEN]), частина прошивок —
+        // 4-байтний ([FID][LEN]). Дані валідні, якщо хоча б один формат читається чисто.
+        val tlv = Ddp.validateTlvLenient(transfer.payload)
         if (!tlv.valid) {
             throw IllegalStateException("TLV-валідація даних картки не пройшла: ${tlv.reason}")
         }

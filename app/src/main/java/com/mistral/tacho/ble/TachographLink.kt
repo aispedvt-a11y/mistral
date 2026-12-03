@@ -225,7 +225,13 @@ class TachographLink(context: Context) {
                 }
             } ?: run {
                 bondContinuation.getAndSet(null)
-                throw IllegalStateException("Таймаут системного парингу")
+                // Race: BOND_BONDED міг прийти ДО реєстрації continuation — resume втрачається,
+                // але паринг насправді успішний. Перевіряємо фінальний стан пристрою.
+                if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                    log("Паринг завершився під час очікування — продовжуємо")
+                } else {
+                    throw IllegalStateException("Таймаут системного парингу")
+                }
             }
             if (device.bondState != BluetoothDevice.BOND_BONDED) {
                 throw IllegalStateException("Паринг не завершено — перевірте код на екрані тахографа")
