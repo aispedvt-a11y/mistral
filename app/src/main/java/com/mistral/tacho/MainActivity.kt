@@ -6,7 +6,11 @@ import android.bluetooth.BluetoothDevice
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -18,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
@@ -48,6 +53,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeText: TextView
     private lateinit var timeText: TextView
     private lateinit var logText: TextView
+    private lateinit var logScroll: NestedScrollView
+    private lateinit var readProgress: android.widget.ProgressBar
+    private lateinit var progressText: TextView
+    private lateinit var copyLogButton: Button
     private lateinit var tokenInput: EditText
     private lateinit var autoSendCheck: CheckBox
     private lateinit var sendLogButton: Button
@@ -74,6 +83,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /** Екран показує лише останні N рядків; повний лог живе в AppLog (GitHub-відправка). */
+    private val UI_LOG_MAX_LINES = 120
+    private val LOG_FLUSH_MS = 300L
     private val logBuilder = StringBuilder()
 
     companion object {
@@ -109,6 +121,15 @@ class MainActivity : AppCompatActivity() {
         modeText = findViewById(R.id.modeText)
         timeText = findViewById(R.id.timeText)
         logText = findViewById(R.id.logText)
+        logScroll = findViewById(R.id.logScroll)
+        readProgress = findViewById(R.id.readProgress)
+        progressText = findViewById(R.id.progressText)
+        copyLogButton = findViewById(R.id.copyLogButton)
+        copyLogButton.setOnClickListener {
+            val cb = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cb.setPrimaryClip(ClipData.newPlainText("MistralTacho log", AppLog.dump()))
+            Toast.makeText(this, "Лог скопійовано (${AppLog.dump().length} символів)", Toast.LENGTH_SHORT).show()
+        }
         tokenInput = findViewById(R.id.tokenInput)
         autoSendCheck = findViewById(R.id.autoSendCheck)
         sendLogButton = findViewById(R.id.sendLogButton)
@@ -314,6 +335,11 @@ class MainActivity : AppCompatActivity() {
         }
         connectButton.isEnabled = false
         readCardButton.isEnabled = false
+        exportButton.isEnabled = false
+        readProgress.visibility = android.view.View.VISIBLE
+        readProgress.isIndeterminate = true
+        progressText.visibility = android.view.View.VISIBLE
+        progressText.text = "Підготовка…"
         // Довга передача картки: тримаємо CPU активним (до 30 хв), інакше пристрій засинає.
         try {
             readWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -366,13 +392,26 @@ class MainActivity : AppCompatActivity() {
                 link.connect(device, TachographLink.Channel.DOWNLOAD)
 
                 // Крок 4: DDP-сесія зчитування картки.
-                val transfer = CardReader(link).downloadDriverCard { msg -> runOnUiThread { appendLog(msg) } }
+                // ВАЖЛИВО: цикл TREP 06 (збірка фреймів, ACK) — поза Main-потоком.
+                // Раніше він жив на Dispatchers.Main і разом із перемальовкою логу
+                // затримував ACK за P2-таймер тахографа.
+                val transfer = withContext(Dispatchers.Default) {
+                    CardReader(link).downloadDriverCard { msg ->
+                        runOnUiThread {
+                            appendLog(msg)
+                            updateTransferProgress(msg)
+                        }
+                    }
+                }
                 cardPayload = transfer.payload
                 // Єдине середовище картки: сирі байти .ddd зберігаємо на диску одразу,
                 // щоб вкладка «Стан водія» брала дані звідти навіть після перезапуску.
-                CardStore.save(applicationContext, transfer.payload)
+                withContext(Dispatchers.IO) { CardStore.save(applicationContext, transfer.payload) }
                 appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
                 statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
+                readProgress.isIndeterminate = false
+                readProgress.progress = readProgress.max
+                progressText.text = "Готово: ${transfer.submessages} блоків, ${"%.1f".format(transfer.payload.size / 1024.0)} КБ"
 
                 // Розбір .ddd і збереження для вкладки «Стан водія».
                 try {
@@ -402,6 +441,9 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 try {
                     readWakeLock?.let { if (it.isHeld) it.release() }
+                    readProgress.visibility = android.view.View.GONE
+                    progressText.visibility = if (progressText.text.startsWith("Готово")) android.view.View.VISIBLE else android.view.View.GONE
+                    exportButton.isEnabled = cardPayload != null
                 } catch (_: Exception) {
                 }
                 readWakeLock = null
@@ -429,6 +471,18 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 appendLog("Помилка експорту: ${e.message}")
             }
+        }
+    }
+
+    /** Парсить прогрес CardReader ("Отримано 20 блоків, 5020 Б…") в індикатор. */
+    private fun updateTransferProgress(msg: String) {
+        val m = Regex("(\\d+) блоків, (\\d+) Б").find(msg)
+        if (m != null) {
+            val blocks = m.groupValues[1].toInt()
+            val bytes = m.groupValues[2].toLong()
+            progressText.text = String.format("Блок %d • %.1f КБ", blocks, bytes / 1024.0)
+        } else if (msg.startsWith("Крок") || msg.contains("запит")) {
+            progressText.text = msg
         }
     }
 
@@ -484,18 +538,55 @@ class MainActivity : AppCompatActivity() {
         if (autoSendCheck.isChecked) sendLog(auto = true)
     }
 
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val pendingLogLines = StringBuilder()
+    private var logFlushScheduled = false
+
     private fun appendLog(message: String) {
-        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date())
-        logBuilder.append("[").append(stamp).append("] ").append(message).append('\n')
         AppLog.log(message)
-        logText.text = logBuilder.toString()
+        scheduleLogLine("[" + stamp() + "] " + message)
     }
 
     /** Only mirrors the BLE-level line on the screen: the shared AppLog already contains it. */
     private fun mirrorLog(message: String) {
-        logBuilder.append("[").append(stamp()).append("] ").append(message).append('\n')
+        scheduleLogLine("[" + stamp() + "] " + message)
+    }
+
+    /** Батчинг оновлень екранного логу (раз на 300 мс) — раніше кожен BLE-пакет
+     *  перемальовував ~1300-рядковий TextView прямо на Main-потоці (до секунд на апдейт),
+     *  через що ACK спізнювався за P2-таймер тахографа і передача обривалась. */
+    private fun scheduleLogLine(line: String) {
+        synchronized(pendingLogLines) { pendingLogLines.append(line).append('\n') }
+        if (logFlushScheduled) return
+        logFlushScheduled = true
+        uiHandler.postDelayed({ flushLog() }, LOG_FLUSH_MS)
+    }
+
+    private fun flushLog() {
+        logFlushScheduled = false
+        val chunk: String
+        synchronized(pendingLogLines) {
+            if (pendingLogLines.isEmpty()) return
+            chunk = pendingLogLines.toString()
+            pendingLogLines.setLength(0)
+        }
+        logBuilder.append(chunk)
+        // Тримаємо на екрані лише останні UI_LOG_MAX_LINES рядків.
+        var drop = countLines(logBuilder) - UI_LOG_MAX_LINES
+        while (drop > 0) {
+            val nl = logBuilder.indexOf('\n')
+            if (nl < 0) break
+            logBuilder.delete(0, nl + 1)
+            drop--
+        }
         logText.text = logBuilder.toString()
+        logScroll.fullScroll(android.view.View.FOCUS_DOWN)
+    }
+
+    private fun countLines(sb: StringBuilder): Int {
+        var n = 0
+        for (i in 0 until sb.length) if (sb[i] == '\n') n++
+        return n
     }
 
     private fun stamp(): String =

@@ -44,6 +44,18 @@ class CardReader(private val link: TachographLink) {
     data class CardTransfer(val payload: ByteArray, val submessages: Int, val tlvObjects: Int)
 
     suspend fun downloadDriverCard(onProgress: (String) -> Unit = {}): CardTransfer {
+        // Під час активної передачі TREP 06 кредити поповнюємо СИНХРОННО після кожного ACK:
+        // фоновий writeCredit (до 2 с на завантаженому лінку) затримував ACK за P2-таймер (5 с),
+        // і тахограф закривав передачу (обрив на блоці 00 ED, ~59 КБ).
+        link.synchronousCreditTopUp = true
+        try {
+            return downloadDriverCardInner(onProgress)
+        } finally {
+            link.synchronousCreditTopUp = false
+        }
+    }
+
+    private suspend fun downloadDriverCardInner(onProgress: (String) -> Unit): CardTransfer {
         onProgress("Крок 1/6: StartCommunication…")
         val start = requirePositive("StartCommunication", link.sendSimple(Ddp.START_COMMUNICATION, 0x81), 0x81)
         val startParams = start.data
@@ -168,6 +180,7 @@ class CardReader(private val link: TachographLink) {
                             ackTransmissions++
                             onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
                             link.sendApp(ack)
+                            link.topUpCreditsNow()
                             continue
                         }
                         throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с, файл $fileNo, блоків " + assembler.submessagesSoFar() + ")")
@@ -196,6 +209,8 @@ class CardReader(private val link: TachographLink) {
                         lastAck = result.nextAck
                         ackTransmissions = 1
                         link.sendApp(result.nextAck)
+                        // Поповнення вікна — ЛИШЕ після ACK (пріоритет ACK над кредитами).
+                        link.topUpCreditsNow()
                     }
                     is Ddp.CardAssembler.PushResult.Complete -> {
                         allChunks.add(result.payload)
