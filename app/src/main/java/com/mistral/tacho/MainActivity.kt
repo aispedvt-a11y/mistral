@@ -350,7 +350,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 // Крок 2а: розбудження сесії (TesterPresent) + перевірка нерухомості.
-                appendLog("Розбудження сесії і перевірка нерухомості…")
+                appendLog("Розбудження сесії (TesterPresent)…")
                 // З'єднання могло бути вже закрите (після вкладки «Стан водія», яка
                 // розриває GATT у finally) — обов'язково відновлюємо канал перед пробудженням.
                 if (!link.isConnected) {
@@ -361,7 +361,7 @@ class MainActivity : AppCompatActivity() {
                 // іноді втрачається, а старе GATT-з'єднання може бути мертвим.
                 for (attempt in 1..3) {
                     try {
-                        LiveReader(link).wakeAndAssertStationary()
+                        LiveReader(link).wakeAndAssertStationary(assertStationarity = false)
                         break
                     } catch (e: IllegalStateException) {
                         val transient = e.message?.let {

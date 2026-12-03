@@ -50,14 +50,14 @@ class LiveReader(private val link: TachographLink) {
      * самозакривається через кілька секунд бездіяльності (таймер S3),
      * тому без свіжого TesterPresent запити мовчать (таймаут).
      */
-    suspend fun wakeAndAssertStationary() {
+    suspend fun wakeAndAssertStationary(assertStationarity: Boolean = true) {
         val tp = link.sendUds(Uds.testerPresent())
             ?: throw IllegalStateException("Розбудження сесії: ТАЙМАУТ (TesterPresent не відповів)")
         if (tp.isEmpty() || (tp[0].toInt() and 0xFF) != 0x7E) {
             throw IllegalStateException("Розбудження сесії: негативна відповідь TesterPresent")
         }
         delay(SETTLE_AFTER_TESTER_PRESENT_MS)
-        assertStationary()
+        if (assertStationarity) assertStationary()
     }
 
     /**
@@ -74,8 +74,12 @@ class LiveReader(private val link: TachographLink) {
 
         delay(SETTLE_AFTER_TESTER_PRESENT_MS)
 
-        assertStationary()
-        onProgress("Нерухомість підтверджено (0 км/год)")
+        try {
+            assertStationary()
+            onProgress("Нерухомість підтверджено (0 км/год)")
+        } catch (e: Exception) {
+            onProgress("\u041f\u0435\u0440\u0435\u0432\u0456\u0440\u043a\u0443 \u0448\u0432\u0438\u0434\u043a\u043e\u0441\u0442\u0456 \u043f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e (${e.message})")
+        }
 
         // Необов'язкові дані водія. Дехто з DID цей тахограф мовчки ігнорує,
         // а кожен такий запит спалює один невідновний server-кредит, тому:
