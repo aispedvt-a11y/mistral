@@ -40,6 +40,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var breakProgress: ProgressBar
     private lateinit var continuousText: TextView
     private lateinit var breakHintText: TextView
+    private lateinit var breakHeaderText: TextView
     private lateinit var sourcesText: TextView
     private lateinit var logText: TextView
     private lateinit var refreshButton: Button
@@ -136,6 +137,7 @@ class DriverStateActivity : AppCompatActivity() {
         breakProgress = findViewById(R.id.dsBreakProgress)
         continuousText = findViewById(R.id.dsContinuousText)
         breakHintText = findViewById(R.id.dsBreakHintText)
+        breakHeaderText = findViewById(R.id.dsBreakCardHeader)
         sourcesText = findViewById(R.id.dsSourcesText)
         logText = findViewById(R.id.dsLogText)
         refreshButton = findViewById(R.id.refreshButton)
@@ -269,9 +271,39 @@ class DriverStateActivity : AppCompatActivity() {
         }
         updatedAtText.text = "Оновлено о $now"
 
-        // --- Головний розрахунок: залишок до перерви 45 хв (ліміт 270 хв водіння) ---
+        // --- Головний розрахунок: на паузі — тривалість паузи з картки (F923 тахограф
+        // сам рахунок не скидає!), в русі — залишок до перерви 45 хв (ліміт 270 хв) ---
         val cont = live.continuousMinutes
-        if (cont != null) {
+        val standingNow = speedKmh != null && kmh <= 0.5
+        val pauseMin = if (standingNow) currentPauseMinutes() else null
+        breakHeaderText.text = if (standingNow && pauseMin != null)
+            "\u041F\u0410\u0423\u0417\u0410 \u0422\u0420\u0418\u0412\u0410\u0404 (\u0422\u0420\u0418\u0412\u0410\u041B\u0406\u0421\u0422\u042C \u0417 \u041A\u0410\u0420\u0422\u041A\u0418)"
+        else
+            "\u0414\u041E \u041F\u0415\u0420\u0415\u0420\u0418\u0412\u0418 45 \u0425\u0412 (\u041B\u0406\u041C\u0406\u0422 4,5 \u0413\u041E\u0414 \u0412\u041E\u0414\u0406\u041D\u041D\u042F)"
+        if (standingNow && pauseMin != null) {
+            breakLeftText.text = hm(pauseMin)
+            breakLeftText.setTextColor(colorOf(R.color.ds_blue))
+            breakProgress.max = 45
+            breakProgress.progress = pauseMin.coerceIn(0, 45)
+            tintProgress(breakProgress, colorOf(R.color.ds_blue))
+            when {
+                pauseMin >= 45 -> {
+                    continuousText.text = "Рахунок 4:30 СКИНУТО паузою ${hm(pauseMin)}"
+                    breakHintText.text =
+                        "Пауза понад 45 хв — 4:30 безперервного водіння знову повністю доступні." +
+                            (if (cont != null) "\nF923 тахографа показує ${hm(cont)} — він сам рахунок не скидає, тому паузу беремо з картки." else "")
+                }
+                pauseMin >= 15 -> {
+                    continuousText.text = "До повної перерви 45 хв: лишилось ${hm(45 - pauseMin)}"
+                    breakHintText.text = "15 хв короткої перерви вже виконано — перша частина схеми 15+30 зарахована."
+                }
+                else -> {
+                    continuousText.text = "Пауза триває ${hm(pauseMin)}"
+                    breakHintText.text = "До 15 хв (коротка перерва, схема 15+30): ${15 - pauseMin} хв"
+                }
+            }
+        } else if (cont != null) {
+            breakProgress.max = CONTINUOUS_LIMIT_MIN
             val left = (CONTINUOUS_LIMIT_MIN - cont)
             continuousText.text = String.format(
                 "Безперервне водіння: %d год %02d хв з 4:30", cont / 60, cont % 60
@@ -309,6 +341,12 @@ class DriverStateActivity : AppCompatActivity() {
             breakProgress.progress = 0
             continuousText.text = "Безперервне водіння: тахограф не відповів (F923)"
             breakHintText.text = "Спробуйте «Оновити» ще раз — іноді перший запит після підключення втрачається."
+        }
+
+        // Чесне попередження: стоїмо, але паузу порахувати не з чого — F923 може бути не скинутим.
+        if (standingNow && pauseMin == null && cont != null) {
+            breakHintText.text = breakHintText.text.toString() +
+                "\nУвага: стоїмо, але тривалість паузи невідома (дані картки не за сьогодні) — рахунок 4:30 може бути вже скинутим паузою."
         }
 
         // --- Картка водія (.ddd) ---
@@ -404,6 +442,20 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun hm(min: Int): String = String.format("%d год %02d хв", min / 60, min % 60)
+
+    /**
+     * Тривалість поточної паузи (хв) з таймлайну картки — тільки якщо дані за сьогодні.
+     * F923 тахографа рахунок безперервного водіння на стоянці НЕ скидає, тому для
+     * коректних «4:30 доступні знову» паузу беремо з картки.
+     */
+    private fun currentPauseMinutes(): Int? {
+        val info = CardStore.info ?: return null
+        val dailies = info.dailyActivities
+        if (dailies.isEmpty()) return null
+        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day } ?: return null
+        if ((latest.year * 10000 + latest.month * 100 + latest.day) != todayKey()) return null
+        return CardAnalytics.analyze(dailies).restElapsedMin
+    }
 
     private fun todayKey(): Int {
         val c = java.util.Calendar.getInstance()

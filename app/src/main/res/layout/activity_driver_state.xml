@@ -58,7 +58,8 @@
                 android:layout_marginTop="6dp"
                 android:text="Підключення…"
                 android:textColor="@color/ds_text"
-                android:textSize="34sp"
+                android:textSize="46sp"
+                android:letterSpacing="0.01"
                 android:textStyle="bold" />
 
             <TextView
@@ -141,6 +142,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:id="@+id/dsBreakCardHeader"
                 android:text="ДО ПЕРЕРВИ 45 ХВ (ЛІМІТ 4,5 ГОД ВОДІННЯ)"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
