@@ -101,7 +101,9 @@ class TachographLink(context: Context) {
     /** Вікно кредитів для тахографа: скільки пакетів дозволяємо надіслати вперед (Додаток 11). */
     private val receiveWindowLock = Object()
     private var receiveWindow = 0
-    private val creditTopUpPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Серіалізує фонові поповнення кредитів із циклом ACK: НЕ дозволяємо writeCredit(need)
+     *  летіти одночасно з sendApp(ACK) — на DTCO-KN така гонка обриває передачу TREP 06. */
+    private val creditTopUpMutex = kotlinx.coroutines.sync.Mutex()
 
     // Proven working scheme (reference project tachoextract): initial receive window 32,
     // top-up back to 32 whenever the estimate drops to 8 or below. The VU needs a healthy
@@ -121,6 +123,10 @@ class TachographLink(context: Context) {
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
+    /** Буфер "ранніх" відповідей VU: прийнято до виставлення pendingRx — не губимо. */
+    private val rxBuffer = ArrayDeque<ByteArray>()
+
+    private fun pollBufferedMessage(): ByteArray? = synchronized(rxBuffer) { rxBuffer.removeFirstOrNull() }
 
     @Volatile
     private var connectedDevice: BluetoothDevice? = null
@@ -366,13 +372,17 @@ class TachographLink(context: Context) {
                     enableIndications(fifoChar!!)
                     writeCredit(creditWindow)
                     synchronized(receiveWindowLock) { receiveWindow = creditWindow }
-                    writeCredit(1)
+                    // ЗАЙВИЙ writeCredit(1) ПРИБРАНО: після нього VU мав 33 кредити при вікні 32,
+                    // що зсувало flow-control і голодувало вікно передачі.
                     log("Flow-control \u0432\u0456\u0434\u043a\u0440\u0438\u0442\u043e (\u0432\u0456\u043a\u043d\u043e " + creditWindow + " \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432)")
-                    // Некритично: підписка на виробничий push-канал живих даних.
-                    try {
-                        subscribeLiveData(g)
-                    } catch (e: Exception) {
-                        log("LIVE-PUSH: підписка не вдалася (${e.message ?: e.javaClass.simpleName})")
+                    // Push-канал живих даних потрібен ЛИШЕ на LIVE-каналі: на DOWNLOAD під час
+                    // зчитування картки LIVE-PUSH створює зайвий трафік і збиває передачу TREP 06.
+                    if (channel != Channel.DOWNLOAD) {
+                        try {
+                            subscribeLiveData(g)
+                        } catch (e: Exception) {
+                            log("LIVE-PUSH: підписка не вдалася (${e.message ?: e.javaClass.simpleName})")
+                        }
                     }
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) c.resume(g)
@@ -572,8 +582,17 @@ class TachographLink(context: Context) {
             is com.mistral.tacho.tacho.Ddp.ItsAssembler.PushResult.Complete -> {
                 val message = assembled.message
                 log("\u041f\u043e\u0432\u0456\u0434\u043e\u043c\u043b\u0435\u043d\u043d\u044f \u0437\u0456\u0431\u0440\u0430\u043d\u043e (${message.size} \u0411)")
-                pendingRx.getAndSet(null)?.let { c ->
-                    if (c.isActive) c.resume(message)
+                val cont = pendingRx.getAndSet(null)
+                if (cont != null && cont.isActive) {
+                    cont.resume(message)
+                } else {
+                    // Відповідь прийшла ДО того, як awaitMessage/pendingRx виставлено
+                    // (гонка sendApp(ACK) -> awaitMessage): НЕ губимо, кладемо в буфер.
+                    synchronized(rxBuffer) {
+                        if (rxBuffer.size >= 4) rxBuffer.removeFirst()  // страховка від переповнення
+                        rxBuffer.addLast(message)
+                    }
+                    log("Ранню відповідь буферизовано (приймач ще не готовий) - ${message.size} \u0411")
                 }
                 maybeTopUpCredits()
             }
@@ -592,16 +611,15 @@ class TachographLink(context: Context) {
             need = creditWindow - receiveWindow
         }
         if (need <= 0) return
-        if (!creditTopUpPending.compareAndSet(false, true)) return
         scope.launch {
             try {
-                writeCredit(need)
-                synchronized(receiveWindowLock) { receiveWindow += need }
-                log("\u25b6 \u043a\u0440\u0435\u0434\u0438\u0442\u0438 \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u0443: $need (\u0432\u0456\u043a\u043d\u043e ${receiveWindow})")
+                creditTopUpMutex.withLock {
+                    writeCredit(need)
+                    synchronized(receiveWindowLock) { receiveWindow += need }
+                    log("\u25b6 \u043a\u0440\u0435\u0434\u0438\u0442\u0438 \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u0443: $need (\u0432\u0456\u043a\u043d\u043e ${receiveWindow})")
+                }
             } catch (e: Exception) {
                 log("\u041f\u043e\u043c\u0438\u043b\u043a\u0430 \u043f\u043e\u043f\u043e\u0432\u043d\u0435\u043d\u043d\u044f \u0432\u0456\u043a\u043d\u0430 \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432: ${e.message ?: e.javaClass.simpleName}")
-            } finally {
-                creditTopUpPending.set(false)
             }
         }
     }
@@ -634,7 +652,7 @@ class TachographLink(context: Context) {
             while (true) {
                 if (System.currentTimeMillis() > deadline) throw IllegalStateException("COMMAND_DEADLINE_TIMEOUT")
                 if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
-                val response = withTimeoutOrNull(timeoutMs) {
+                val response = pollBufferedMessage() ?: withTimeoutOrNull(timeoutMs) {
                     suspendCancellableCoroutine<ByteArray> { cont ->
                         pendingRx.set(cont)
                         cont.invokeOnCancellation { pendingRx.compareAndSet(cont, null) }
@@ -661,6 +679,7 @@ class TachographLink(context: Context) {
 
     /** Очікує будь-яке DDP-повідомлення (без прив'язки до SID). */
     suspend fun awaitMessage(timeoutMs: Long = CARD_IDLE_TIMEOUT_MS): ByteArray? {
+        pollBufferedMessage()?.let { return it }
         return withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<ByteArray> { cont ->
                 pendingRx.set(cont)
@@ -698,6 +717,8 @@ class TachographLink(context: Context) {
             while (true) {
                 if (System.currentTimeMillis() > deadline) throw IllegalStateException("UDS_DEADLINE_TIMEOUT")
                 if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+                val buffered = pollBufferedMessage()
+                if (buffered != null && com.mistral.tacho.tacho.Uds.matchesResponse(buffered, payload)) return buffered
                 val response = withTimeoutOrNull(timeoutMs) {
                     suspendCancellableCoroutine<ByteArray> { cont ->
                         pendingRx.set(cont)
@@ -735,6 +756,9 @@ class TachographLink(context: Context) {
     /** Чекає кредит, потім пише [0x01,0x01, payload] у FIFO. */
     private suspend fun sendFramed(payload: ByteArray, label: String) {
         if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
+        // Чекаємо завершення будь-якого фонового поповнення кредитів, щоб writeCredit
+        // і наш запит/ACK пішли послідовно (порядок еталонної реалізації).
+        creditTopUpMutex.withLock { }
         waitP3Guard()
         consumeServerCredit()
         val frame = ByteArray(payload.size + 2)
@@ -771,7 +795,6 @@ class TachographLink(context: Context) {
         connectedDevice = null
         peerClosed = false
         synchronized(receiveWindowLock) { receiveWindow = 0 }
-        creditTopUpPending.set(false)
         failPending("Відключено")
         grantCreditWaiters(0, "Відключено")
     }

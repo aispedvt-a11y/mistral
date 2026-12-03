@@ -247,6 +247,9 @@ class DriverStateActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Користувач вийшов з екрана під час 3-хв очікування — це НЕ помилка зв'язку.
+                throw e
             } catch (e: Exception) {
                 statusText.text = "ПОМИЛКА ЗВ'ЯЗКУ"
                 statusText.setTextColor(colorOf(R.color.ds_red))

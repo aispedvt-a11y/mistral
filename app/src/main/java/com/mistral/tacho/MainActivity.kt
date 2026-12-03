@@ -86,13 +86,24 @@ class MainActivity : AppCompatActivity() {
         const val KEY_LAST_DEVICE = "last_device_address"
     }
 
+    /** Повертаємо дзеркалення BLE/протокольних логів на головний екран після
+     *  повернення зі "Стану водія" (там logger перевизначається на власний). */
+    override fun onResume() {
+        super.onResume()
+        attachLogger()
+    }
+
+    private fun attachLogger() {
+        link.logger = TachographLink.Logger { msg -> runOnUiThread { mirrorLog(msg) } }
+    }
+
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         link = TachographLink.getInstance(this)
-        link.logger = TachographLink.Logger { msg -> runOnUiThread { mirrorLog(msg) } }
+        attachLogger()
 
         statusText = findViewById(R.id.statusText)
         modeText = findViewById(R.id.modeText)
