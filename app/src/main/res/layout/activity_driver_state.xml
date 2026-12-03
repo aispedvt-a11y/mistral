@@ -177,6 +177,62 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- ЗМІНА СЬОГОДНІ + ЗАПАСИ ТИЖНЯ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsShiftUntilText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="—"
+                android:textColor="@color/ds_text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsShiftUntilHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/dsReducedRestsLeftText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/dsExtendedDaysLeftText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="14sp" />
+        </LinearLayout>
+
         <!-- ПАУЗА / ПЕРЕРВА: рівні 15 / 45 хв -->
         <LinearLayout
             android:id="@+id/dsBreakCard"

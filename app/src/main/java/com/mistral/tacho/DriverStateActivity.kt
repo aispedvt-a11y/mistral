@@ -65,6 +65,10 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var ringDaily: RingGaugeView
     private lateinit var ringWeekly: RingGaugeView
     private lateinit var barTwoWeek: BarGaugeView
+    private lateinit var shiftUntilText: TextView
+    private lateinit var shiftUntilHintText: TextView
+    private lateinit var reducedRestsLeftText: TextView
+    private lateinit var extendedDaysLeftText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -170,6 +174,10 @@ class DriverStateActivity : AppCompatActivity() {
         ringDaily = findViewById(R.id.dsRingDaily)
         ringWeekly = findViewById(R.id.dsRingWeekly)
         barTwoWeek = findViewById(R.id.dsBarTwoWeek)
+        shiftUntilText = findViewById(R.id.dsShiftUntilText)
+        shiftUntilHintText = findViewById(R.id.dsShiftUntilHintText)
+        reducedRestsLeftText = findViewById(R.id.dsReducedRestsLeftText)
+        extendedDaysLeftText = findViewById(R.id.dsExtendedDaysLeftText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -412,6 +420,49 @@ class DriverStateActivity : AppCompatActivity() {
             barTwoWeek.max = Regulation.TWO_WEEK
             barTwoWeek.value = 0
             barTwoWeek.fillColor = colorOf(R.color.ds_track)
+        }
+
+        // --- ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ ---
+        val driveLeftCandidates = listOfNotNull(st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin)
+        val shiftLeftMin = driveLeftCandidates.minOrNull()
+        if (shiftLeftMin != null) {
+            val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            val endCal = java.util.Calendar.getInstance()
+            endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
+            shiftUntilText.text = "Максимум водіння — до " + fmt.format(endCal.time)
+            shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
+            val brk = st.continuousLeftMin
+            shiftUntilHintText.text = when {
+                brk != null && brk in 1 until shiftLeftMin -> {
+                    val brkCal = java.util.Calendar.getInstance()
+                    brkCal.add(java.util.Calendar.MINUTE, brk)
+                    "Але перерва 45 хв буде потрібна о " + fmt.format(brkCal.time) +
+                        " (через " + Regulation.hm(brk) + "). " +
+                        "Обраховано від найменшого з лімітів: день/тиждень/два тижні."
+                }
+                else -> "Запас водіння: " + Regulation.hm(shiftLeftMin) +
+                    " (найменший з лімітів: день/тиждень/два тижні)."
+            }
+        } else {
+            shiftUntilText.text = "Зміна: невідомо"
+            shiftUntilText.setTextColor(colorOf(R.color.ds_text_dim))
+            shiftUntilHintText.text = "Потрібні дані: F99A/F99B (LIVE) або свіжа картка .ddd"
+        }
+        val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
+        if (rrLeft != null) {
+            reducedRestsLeftText.text = "Скорочені відпочинки (дев'ятки 9:00): лишилось $rrLeft з $REDUCED_RESTS_MAX між тижневими відпочинками"
+            reducedRestsLeftText.setTextColor(colorOf(if (rrLeft == 0) R.color.ds_red else R.color.ds_text))
+        } else {
+            reducedRestsLeftText.text = "Скорочені відпочинки: невідомо — потрібні дані картки (.ddd)"
+            reducedRestsLeftText.setTextColor(colorOf(R.color.ds_text_dim))
+        }
+        val extLeft = stats?.extendedDaysUsed?.let { (EXTENDED_DAYS_MAX - it).coerceAtLeast(0) }
+        if (extLeft != null) {
+            extendedDaysLeftText.text = "Десятки (дні по 10:00): лишилось $extLeft з $EXTENDED_DAYS_MAX цього тижня"
+            extendedDaysLeftText.setTextColor(colorOf(if (extLeft == 0) R.color.ds_amber else R.color.ds_text))
+        } else {
+            extendedDaysLeftText.text = "Десятки: невідомо — потрібні дані картки (.ddd)"
+            extendedDaysLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
 
         // --- КАРТКА ПЕРЕРВИ/ПАУЗИ ---
