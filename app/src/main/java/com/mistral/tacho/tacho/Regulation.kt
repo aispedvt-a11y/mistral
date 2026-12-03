@@ -95,8 +95,9 @@ object Regulation {
                 ?.let { cur -> cardStats.prevWeekDrivingMin + cur }
         } else null
         val twoWeekLeft = twoWeekUsed?.let { max(0, TWO_WEEK - it) }
-        if (twoWeekUsed != null && liveWeekly != null && cardStats.prevWeekDrivingMin > 0) {
-            notes.add("Два тижні: живий F99B + минулий тиждень з картки (${hm(cardStats.prevWeekDrivingMin)}).")
+        val prevWeekFromCard = cardStats?.prevWeekDrivingMin ?: 0
+        if (twoWeekUsed != null && liveWeekly != null && prevWeekFromCard > 0) {
+            notes.add("Два тижні: живий F99B + минулий тиждень з картки (${hm(prevWeekFromCard)}).")
         }
 
         // --- Пауза: F925 (накопичена перерва) — найсвіжіше; таймлайн картки — запасний ---
