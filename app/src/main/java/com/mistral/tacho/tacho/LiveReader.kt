@@ -113,11 +113,72 @@ class LiveReader(private val link: TachographLink) {
             }
         }
 
+        probeDidSweep(onProgress)
+
         return LiveState(activity, continuous, breakMinutes, daily, weekly)
+    }
+
+    /**
+     * Одноразова (на процес) дiагностична проба DID-дiапазонiв: F903-F906, F920-F92F, F99A-F99D.
+     * Мета — зiбрати сирi вiдповiдi тахографа та зiставити їх з числами еталонного застосунку
+     * (залишок перерви, денного/тижневого водiння тощо). Кожна вiдповiдь логується як hex.
+     * Мовчазнi DID додаються в silentDids, пiсля чого не запитуються повторно.
+     * Щоб проба не спалила server-кредити, пiсля кожного мовчазного DID поповнюємо кредит
+     * запитом до F902 (швидкiсть), який на цьому тахографi завжди вiдповiдає.
+     */
+    suspend fun probeDidSweep(onProgress: (String) -> Unit = {}) {
+        if (!SWEEP_DONE.compareAndSet(false, true)) return
+        onProgress("Проба DID: F903-F906, F920-F92F, F99A-F99D (одноразово, сирi вiдповiдi)…")
+        val dids = ArrayList<Int>()
+        for (d in 0xF903..0xF906) dids.add(d)
+        for (d in 0xF920..0xF92F) dids.add(d)
+        for (d in 0xF99A..0xF99D) dids.add(d)
+        for (did in dids) {
+            if (silentDids.contains(did)) continue
+            val response = try {
+                link.sendUds(Uds.readDid(did), timeoutMs = 1_500L, deadlineMs = 2_000L)
+            } catch (e: Exception) {
+                onProgress(
+                    String.format(
+                        "Проба DID %04X: зупинено (%s)",
+                        did,
+                        e.message ?: e.javaClass.simpleName
+                    )
+                )
+                return
+            }
+            if (response == null) {
+                synchronized(silentDids) { silentDids.add(did) }
+                onProgress(String.format("Проба DID %04X: мовчить", did))
+                // Поповнення кредитiв: F902 вiдповiдає завжди i повертає кредит.
+                try {
+                    val refill = link.sendUds(
+                        Uds.readDid(Uds.Dids.TACHOGRAPH_VEHICLE_SPEED),
+                        timeoutMs = 2_000L,
+                        deadlineMs = 3_000L
+                    )
+                    if (refill != null) {
+                        onProgress(
+                            "  кредит поповнено, F902: " +
+                                refill.joinToString(" ") { String.format("%02X", it) }
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+            } else {
+                onProgress(
+                    String.format("Проба DID %04X: вiдповiдь %d Б: ", did, response.size) +
+                        response.joinToString(" ") { String.format("%02X", it) }
+                )
+            }
+        }
+        onProgress("Проба DID завершена.")
     }
 
     companion object {
         private const val SETTLE_AFTER_TESTER_PRESENT_MS = 1_000L
 
+        /** Проба DID виконується один раз на процес застосунку. */
+        private val SWEEP_DONE = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }

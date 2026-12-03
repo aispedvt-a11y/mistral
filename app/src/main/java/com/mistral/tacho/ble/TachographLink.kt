@@ -79,6 +79,9 @@ class TachographLink(context: Context) {
     private var fifoChar: BluetoothGattCharacteristic? = null
     private var creditsChar: BluetoothGattCharacteristic? = null
 
+    /** Push-канал третього сервісу (виробничий, поза Додатком 11) — саме ним VDO Fleet отримує стан за 1 с. */
+    private var liveDataChar: BluetoothGattCharacteristic? = null
+
     private var itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
     private var messageHandler: ((ByteArray) -> Unit)? = null
 
@@ -326,6 +329,12 @@ class TachographLink(context: Context) {
                     enableIndications(fifoChar!!)
                     writeCredit(1)
                     log("Flow-control відкрито (початковий кредит 1)")
+                    // Некритично: підписка на виробничий push-канал живих даних.
+                    try {
+                        subscribeLiveData(g)
+                    } catch (e: Exception) {
+                        log("LIVE-PUSH: підписка не вдалася (${e.message ?: e.javaClass.simpleName})")
+                    }
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) c.resume(g)
                     }
@@ -357,9 +366,12 @@ class TachographLink(context: Context) {
         @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             val value = characteristic.value ?: return
-            when (characteristic.uuid) {
-                channel.credits -> handleCredits(value)
-                channel.fifo -> handleFifo(value)
+            when {
+                characteristic.uuid == channel.credits -> handleCredits(value)
+                characteristic.uuid == channel.fifo -> handleFifo(value)
+                characteristic.uuid == UUID_LIVE_DATA_CHAR -> log(
+                    "◀ LIVE-PUSH ${value.size} Б: " + value.joinToString(" ") { String.format("%02X", it) }
+                )
             }
         }
     }
@@ -405,6 +417,39 @@ class TachographLink(context: Context) {
             }
         }
         log("Індикації увімкнено: ${characteristic.uuid}")
+    }
+
+    /**
+     * Підписка на notify-характеристику третього сервісу (виробничий push живих даних).
+     * Викликається після відкриття flow-control; помилка не фатальна для каналу Додатку 11.
+     */
+    private suspend fun subscribeLiveData(g: BluetoothGatt) {
+        val service = g.getService(UUID_LIVE_DATA_SERVICE)
+        if (service == null) {
+            log("LIVE-PUSH: сервіс не знайдено")
+            return
+        }
+        val ch = service.getCharacteristic(UUID_LIVE_DATA_CHAR)
+        if (ch == null) {
+            log("LIVE-PUSH: характеристику не знайдено")
+            return
+        }
+        g.setCharacteristicNotification(ch, true)
+        val cccd = ch.getDescriptor(UUID_CCCD)
+            ?: throw IllegalStateException("CCCD відсутній для ${ch.uuid}")
+        suspendCancellableCoroutine { cont ->
+            descriptorContinuation.set(cont)
+            @Suppress("DEPRECATION")
+            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            @Suppress("DEPRECATION")
+            val ok = gatt?.writeDescriptor(cccd) ?: false
+            if (!ok && cont.isActive) {
+                descriptorContinuation.compareAndSet(cont, null)
+                cont.resumeWithException(IllegalStateException("writeDescriptor(CCCD) відхилено"))
+            }
+        }
+        liveDataChar = ch
+        log("LIVE-PUSH: підписку увімкнено (${ch.uuid})")
     }
 
     /** credits notification: байт = кількість кредитів від тахографа; 0xFF = канал закрито. */
@@ -716,6 +761,10 @@ class TachographLink(context: Context) {
         val UUID_DOWNLOAD_SERVICE: UUID = UUID.fromString("eef90782-55dd-4388-b80b-695aba7a69b5")
         val UUID_FIFO: UUID = UUID.fromString("29d3a479-1592-47df-80a4-afa742d369bb")
         val UUID_CREDITS: UUID = UUID.fromString("db9c4128-bff3-41fe-a306-fb6f9a8aeb2d")
+
+        /** Третій сервіс з логів DTCO-KN 7631K — ймовірний push-канал живих даних (як у VDO Fleet). */
+        val UUID_LIVE_DATA_SERVICE: UUID = UUID.fromString("36ab9731-5701-489a-943a-5e16a9dd3183")
+        val UUID_LIVE_DATA_CHAR: UUID = UUID.fromString("c9446e2e-527f-48eb-bbd4-f3c5e79ee716")
         private val UUID_CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         private const val SCAN_DURATION_MS = 12_000L
