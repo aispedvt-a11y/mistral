@@ -16,6 +16,9 @@ import com.mistral.tacho.tacho.CardAnalytics
 import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
+import com.mistral.tacho.tacho.Regulation
+import com.mistral.tacho.ui.BarGaugeView
+import com.mistral.tacho.ui.RingGaugeView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -54,6 +57,14 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var restNowText: TextView
     private lateinit var optionsText: TextView
     private lateinit var tasksStatusText: TextView
+    private lateinit var heroCountdownText: TextView
+    private lateinit var heroCountdownLabel: TextView
+    private lateinit var heroHintText: TextView
+    private lateinit var notesText: TextView
+    private lateinit var ringContinuous: RingGaugeView
+    private lateinit var ringDaily: RingGaugeView
+    private lateinit var ringWeekly: RingGaugeView
+    private lateinit var barTwoWeek: BarGaugeView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -151,6 +162,14 @@ class DriverStateActivity : AppCompatActivity() {
         restNowText = findViewById(R.id.dsRestNowText)
         optionsText = findViewById(R.id.dsOptionsText)
         tasksStatusText = findViewById(R.id.dsTasksStatusText)
+        heroCountdownText = findViewById(R.id.heroCountdownText)
+        heroCountdownLabel = findViewById(R.id.heroCountdownLabel)
+        heroHintText = findViewById(R.id.heroHintText)
+        notesText = findViewById(R.id.dsNotesText)
+        ringContinuous = findViewById(R.id.dsRingContinuous)
+        ringDaily = findViewById(R.id.dsRingDaily)
+        ringWeekly = findViewById(R.id.dsRingWeekly)
+        barTwoWeek = findViewById(R.id.dsBarTwoWeek)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -168,6 +187,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
+        findViewById<Button>(R.id.backButtonBottom).setOnClickListener { finish() }
         findViewById<Button>(R.id.importButton).setOnClickListener {
             importLauncher.launch(arrayOf("*/*"))
         }
@@ -281,101 +301,158 @@ class DriverStateActivity : AppCompatActivity() {
         lastLive = live
         lastRefreshTime = now
 
-        // --- Статус зараз: тільки з швидкості (режим F903 цей тахограф не віддає) ---
-        val kmh = speedKmh ?: 0.0
-        if (speedKmh != null) {
-            if (kmh > 0.5) {
-                statusText.text = "ЇДЕТЕ"
-                statusText.setTextColor(colorOf(R.color.ds_green))
-            } else {
-                statusText.text = "СТОЇТЕ"
-                statusText.setTextColor(colorOf(R.color.ds_blue))
-            }
-            speedText.text = String.format("Швидкість: %.0f км/г", kmh)
-        } else {
-            statusText.text = "НЕМАЄ ДАНИХ"
-            statusText.setTextColor(colorOf(R.color.ds_red))
-            speedText.text = "Швидкість: недоступно"
-        }
-        updatedAtText.text = "Оновлено о $now"
+        val info = CardStore.info
+        val dailies = info?.dailyActivities ?: emptyList()
+        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
+        val cardCurrent = latest != null &&
+            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
+        val stats = if (dailies.isNotEmpty()) CardAnalytics.analyze(dailies) else null
 
-        // --- Головний розрахунок: на паузі — тривалість паузи з картки (F923 тахограф
-        // сам рахунок не скидає!), в русі — залишок до перерви 45 хв (ліміт 270 хв) ---
-        val cont = live.continuousMinutes
-        val standingNow = speedKmh != null && kmh <= 0.5
-        val pauseMin = if (standingNow) currentPauseMinutes() else null
-        breakHeaderText.text = if (standingNow && pauseMin != null)
-            "\u041F\u0410\u0423\u0417\u0410 \u0422\u0420\u0418\u0412\u0410\u0404 (\u0422\u0420\u0418\u0412\u0410\u041B\u0406\u0421\u0422\u042C \u0417 \u041A\u0410\u0420\u0422\u041A\u0418)"
-        else
-            "\u0414\u041E \u041F\u0415\u0420\u0415\u0420\u0418\u0412\u0418 45 \u0425\u0412 (\u041B\u0406\u041C\u0406\u0422 4,5 \u0413\u041E\u0414 \u0412\u041E\u0414\u0406\u041D\u041D\u042F)"
-        if (standingNow && pauseMin != null) {
-            breakLeftText.text = hm(pauseMin)
-            breakLeftText.setTextColor(colorOf(R.color.ds_blue))
-            breakProgress.max = 45
-            breakProgress.progress = pauseMin.coerceIn(0, 45)
-            tintProgress(breakProgress, colorOf(R.color.ds_blue))
-            when {
-                pauseMin >= 45 -> {
-                    continuousText.text = "Рахунок 4:30 СКИНУТО паузою ${hm(pauseMin)}"
-                    breakHintText.text =
-                        "Пауза понад 45 хв — 4:30 безперервного водіння знову повністю доступні." +
-                            (if (cont != null) "\nF923 тахографа показує ${hm(cont)} — він сам рахунок не скидає, тому паузу беремо з картки." else "")
-                }
-                pauseMin >= 15 -> {
-                    continuousText.text = "До повної перерви 45 хв: лишилось ${hm(45 - pauseMin)}"
-                    breakHintText.text = "15 хв короткої перерви вже виконано — перша частина схеми 15+30 зарахована."
-                }
-                else -> {
-                    continuousText.text = "Пауза триває ${hm(pauseMin)}"
-                    breakHintText.text = "До 15 хв (коротка перерва, схема 15+30): ${15 - pauseMin} хв"
-                }
-            }
-        } else if (cont != null) {
-            breakProgress.max = CONTINUOUS_LIMIT_MIN
-            val left = (CONTINUOUS_LIMIT_MIN - cont)
-            continuousText.text = String.format(
-                "Безперервне водіння: %d год %02d хв з 4:30", cont / 60, cont % 60
-            )
-            breakProgress.progress = cont.coerceIn(0, CONTINUOUS_LIMIT_MIN)
-            when {
-                left <= 0 -> {
-                    breakLeftText.text = "ЗАРАЗ"
-                    breakLeftText.setTextColor(colorOf(R.color.ds_red))
-                    tintProgress(breakProgress, colorOf(R.color.ds_red))
-                    breakHintText.text = "4,5 год водіння вичерпано — потрібна перерва 45 хв. Рух далі — порушення."
-                }
-                left <= 15 -> {
-                    breakLeftText.text = "$left хв"
-                    breakLeftText.setTextColor(colorOf(R.color.ds_red))
-                    tintProgress(breakProgress, colorOf(R.color.ds_red))
-                    breakHintText.text = "Критично мало — плануйте зупинку."
-                }
-                left <= 60 -> {
-                    breakLeftText.text = "$left хв"
-                    breakLeftText.setTextColor(colorOf(R.color.ds_amber))
-                    tintProgress(breakProgress, colorOf(R.color.ds_amber))
-                    breakHintText.text = ""
-                }
-                else -> {
-                    breakLeftText.text = String.format("%d год %02d хв", left / 60, left % 60)
-                    breakLeftText.setTextColor(colorOf(R.color.ds_green))
-                    tintProgress(breakProgress, colorOf(R.color.ds_green))
-                    breakHintText.text = ""
-                }
-            }
+        val st = Regulation.compute(live, speedKmh, stats, cardCurrent, latest?.drivingMinutes)
+
+        // --- HERO ---
+        updatedAtText.text = "Оновлено о $now"
+        statusText.text = st.modeTitle
+        statusText.setTextColor(colorOf(when (st.mode) {
+            Regulation.Mode.DRIVING -> R.color.ds_green
+            Regulation.Mode.PAUSE -> R.color.ds_blue
+            Regulation.Mode.REST -> R.color.ds_blue
+            Regulation.Mode.UNKNOWN -> R.color.ds_red
+        }))
+        heroCountdownText.text = st.countdownText
+        heroCountdownText.setTextColor(
+            colorOf(if (st.countdownAlert) R.color.ds_red else R.color.ds_text)
+        )
+        heroCountdownLabel.text = when (st.mode) {
+            Regulation.Mode.DRIVING -> "до обов'язкової перерви 45 хв"
+            Regulation.Mode.PAUSE -> "пауза триває (перерва 15+30)"
+            Regulation.Mode.REST -> "добовий відпочинок триває"
+            Regulation.Mode.UNKNOWN -> ""
+        }
+        heroHintText.text = st.modeHint
+        speedText.text = if (speedKmh != null) String.format("Швидкість: %.0f км/г", speedKmh)
+                         else "Швидкість: недоступно"
+
+        // --- КІЛЬЦЯ ---
+        // 1. Безперервне водіння 4:30
+        ringContinuous.max = Regulation.CONTINUOUS_LIMIT
+        val contUsed = st.continuousUsedMin
+        if (contUsed != null) {
+            val cLeft = st.continuousLeftMin ?: 0
+            val col = if (cLeft <= 15) R.color.ds_red
+                      else if (cLeft <= 60) R.color.ds_orange
+                      else R.color.ds_green
+            ringContinuous.value = contUsed
+            ringContinuous.arcColor = colorOf(col)
+            ringContinuous.centerText = Regulation.hm(cLeft)
+            ringContinuous.centerTextColor = colorOf(col)
+            ringContinuous.subText = "подолано " + Regulation.hm(contUsed)
         } else {
+            ringContinuous.value = 0
+            ringContinuous.arcColor = colorOf(R.color.ds_track)
+            ringContinuous.centerText = "—"
+            ringContinuous.centerTextColor = colorOf(R.color.ds_text_dim)
+            ringContinuous.subText = "F923 не відповів"
+        }
+        ringContinuous.label = "БЕЗ ПЕРЕРВИ"
+
+        // 2. Денне водіння (9:00 або 10:00)
+        ringDaily.max = st.dailyLimitMin
+        val dayUsed = st.dailyUsedMin
+        if (dayUsed != null) {
+            val dLeft = st.dailyLeftMin ?: 0
+            val col = if (dLeft <= 0) R.color.ds_red
+                      else if (dLeft <= 60) R.color.ds_orange
+                      else R.color.ds_green
+            ringDaily.value = dayUsed
+            ringDaily.arcColor = colorOf(col)
+            ringDaily.centerText = Regulation.hm(dLeft)
+            ringDaily.centerTextColor = colorOf(col)
+            ringDaily.subText = "подолано " + Regulation.hm(dayUsed) +
+                (if (st.dailyLimitMin == Regulation.DAILY_EXT) " (день 10:00)" else "")
+        } else {
+            ringDaily.value = 0
+            ringDaily.arcColor = colorOf(R.color.ds_track)
+            ringDaily.centerText = "—"
+            ringDaily.centerTextColor = colorOf(R.color.ds_text_dim)
+            ringDaily.subText = "F99A не відповів"
+        }
+        ringDaily.label = "ДЕНЬ " + Regulation.hm(st.dailyLimitMin)
+
+        // 3. Тижневе водіння 56:00
+        ringWeekly.max = Regulation.WEEKLY
+        val weekUsed = st.weeklyUsedMin
+        if (weekUsed != null) {
+            val wLeft = st.weeklyLeftMin ?: 0
+            val col = if (wLeft <= 0) R.color.ds_red
+                      else if (wLeft <= 300) R.color.ds_orange
+                      else R.color.ds_green
+            ringWeekly.value = weekUsed
+            ringWeekly.arcColor = colorOf(col)
+            ringWeekly.centerText = Regulation.hm(wLeft)
+            ringWeekly.centerTextColor = colorOf(col)
+            ringWeekly.subText = "подолано " + Regulation.hm(weekUsed)
+        } else {
+            ringWeekly.value = 0
+            ringWeekly.arcColor = colorOf(R.color.ds_track)
+            ringWeekly.centerText = "—"
+            ringWeekly.centerTextColor = colorOf(R.color.ds_text_dim)
+            ringWeekly.subText = "F99B не відповів"
+        }
+        ringWeekly.label = "ТИЖДЕНЬ 56:00"
+
+        // 4. Два тижні 90:00 (лінійний)
+        val twUsed = st.twoWeekUsedMin
+        if (twUsed != null) {
+            val twLeft = st.twoWeekLeftMin ?: 0
+            barTwoWeek.max = Regulation.TWO_WEEK
+            barTwoWeek.value = twUsed
+            barTwoWeek.fillColor = colorOf(if (twLeft <= 0) R.color.ds_red else R.color.ds_green)
+        } else {
+            barTwoWeek.max = Regulation.TWO_WEEK
+            barTwoWeek.value = 0
+            barTwoWeek.fillColor = colorOf(R.color.ds_track)
+        }
+
+        // --- КАРТКА ПЕРЕРВИ/ПАУЗИ ---
+        if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
+            breakHeaderText.text = "ПАУЗА ТРИВАЄ — СХЕМА 15 + 30 ХВ"
+            val p = st.pauseElapsedMin ?: 0
+            breakLeftText.text = Regulation.hm(p)
+            breakLeftText.setTextColor(colorOf(R.color.ds_blue))
+            breakProgress.max = Regulation.BREAK_FULL
+            breakProgress.progress = p.coerceIn(0, Regulation.BREAK_FULL)
+            tintProgress(breakProgress, colorOf(R.color.ds_blue))
+            continuousText.text = when {
+                st.breakTier45Done -> "✓ Повна перерва 45 хв виконана — 4:30 доступні знову"
+                st.breakTier15Done -> "✓ 15 хв зараховано — до повних 45 хв лишилось ${45 - p} хв"
+                else -> "Стоїте — час іде в перерву"
+            }
+        } else if (st.continuousUsedMin != null) {
+            breakHeaderText.text = "ДО ПЕРЕРВИ 45 ХВ (ЛІМІТ 4:30 ВОДІННЯ)"
+            val cLeft = st.continuousLeftMin ?: 0
+            breakLeftText.text = if (cLeft <= 0) "ЗАРАЗ" else Regulation.hm(cLeft)
+            val col = if (cLeft <= 15) R.color.ds_red
+                      else if (cLeft <= 60) R.color.ds_orange
+                      else R.color.ds_green
+            breakLeftText.setTextColor(colorOf(col))
+            breakProgress.max = Regulation.CONTINUOUS_LIMIT
+            breakProgress.progress = st.continuousUsedMin.coerceIn(0, Regulation.CONTINUOUS_LIMIT)
+            tintProgress(breakProgress, colorOf(col))
+            continuousText.text = "Безперервне водіння: " + Regulation.hm(st.continuousUsedMin) + " з 4:30"
+        } else {
+            breakHeaderText.text = "ПЕРЕРВА / ВОДІННЯ"
             breakLeftText.text = "—"
             breakLeftText.setTextColor(colorOf(R.color.ds_text_dim))
             breakProgress.progress = 0
-            continuousText.text = "Безперервне водіння: тахограф не відповів (F923)"
-            breakHintText.text = "Спробуйте «Оновити» ще раз — іноді перший запит після підключення втрачається."
+            continuousText.text = "Безперервне водіння: невідоме (F923 не відповів)"
         }
+        breakHintText.text = if (st.options.isEmpty()) "" else st.options.joinToString("\n") { "• $it" }
 
-        // Чесне попередження: стоїмо, але паузу порахувати не з чого — F923 може бути не скинутим.
-        if (standingNow && pauseMin == null && cont != null) {
-            breakHintText.text = breakHintText.text.toString() +
-                "\nУвага: стоїмо, але тривалість паузи невідома (дані картки не за сьогодні) — рахунок 4:30 може бути вже скинутим паузою."
-        }
+        // --- ВАРІАНТИ + ПРИМІТКИ ---
+        optionsText.text = if (st.options.isEmpty()) ""
+            else st.options.joinToString("\n") { "• $it" }
+        notesText.text = if (st.notes.isEmpty()) "" else st.notes.joinToString("\n") { "⚠ $it" }
 
         // --- Картка водія (.ddd) ---
         try {
@@ -508,6 +585,12 @@ class DriverStateActivity : AppCompatActivity() {
 
         val opt = StringBuilder()
 
+        if (lastLive != null && lastSpeedKmh != null) {
+            // Варіанти вже пораховані Regulation у render() — оновлюємо лише статус задач.
+            renderTasksStatus()
+            return
+        }
+
         when {
             speed == null -> {
                 opt.append("СТАН: НЕВИДОМИЙ — тахограф не відповів на запит швидкості (F902).\n\n")
@@ -597,13 +680,28 @@ class DriverStateActivity : AppCompatActivity() {
         optionsText.text = opt.toString().trimEnd()
 
         // --- СТАТУС ЗАДАЧ: поточний стан і дані картки — окремі задачі з умовами ---
+        renderTasksStatus()
+    }
+
+
+    /** Статус двох задач: поточний стан (LIVE) і дані картки (.ddd). */
+    private fun renderTasksStatus() {
+        val live = lastLive
+        val speed = lastSpeedKmh
+        val info = CardStore.info
+        val dailies = info?.dailyActivities ?: emptyList()
+        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
+        val dataCurrent = latest != null &&
+            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
+        val latestDate = latest?.let { String.format("%02d.%02d.%04d", it.day, it.month, it.year) } ?: "—"
         val t = StringBuilder()
         t.append("1. ПОТОЧНИЙ СТАН (LIVE-канал)\n")
         t.append(mark(speed != null, " підключення + швидкість F902"))
         if (speed != null) t.append(" (оздово ${lastRefreshTime ?: "—"})\n") else t.append("\n")
         t.append(mark(live?.continuousMinutes != null, " безперервне водіння F923"))
         t.append("\n")
-        t.append("✗ F903/F925/F99A/F99B — цей DTCO їх не віддає (перевірено)\n")
+        t.append(if (live?.dailyMinutes != null) "✓ F99A/F99B/F925 — цей DTCO віддає денні/тижневі суми\n"
+                  else "✗ F903/F925/F99A/F99B — частина DID не віддає (перевірено)\n")
         t.append("Умови: авто нерухоме, Bluetooth увімкнено. Кнопка «Оновити».\n\n")
         t.append("2. ДАНІ КАРТКИ (.ddd)\n")
         if (info != null && info.fileCount > 0) {
