@@ -19,7 +19,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -118,7 +117,7 @@ class TachographLink(context: Context) {
 
     /** Час останньої відповіді тахографа — для P3-паузи перед наступним надсиланням. */
     @Volatile
-    @Volatile private var lastVuResponseAt = 0L
+    private var lastVuResponseAt = 0L
     private val scanCallbackRef = AtomicReference<ScanCallback?>(null)
     private val connectContinuation = AtomicReference<CancellableContinuation<BluetoothGatt>?>(null)
     private val descriptorContinuation = AtomicReference<CancellableContinuation<Unit>?>(null)
