@@ -87,8 +87,17 @@ object Regulation {
         val dailyLimit = if (dailyExtensionAvailable) DAILY_EXT else DAILY_STD
 
         val weeklyLeft = weeklyUsed?.let { max(0, WEEKLY - it) }
-        val twoWeekUsed = stats?.twoWeekMin
+        // Два тижні = минулий тиждень (тільки з картки — він завершений) +
+        // поточний тиждень (живий F99B; запасний — свіжа картка).
+        val cardStats = stats
+        val twoWeekUsed = if (cardStats != null) {
+            (liveWeekly ?: cardStats.weekDrivingMin.takeIf { cardCurrent })
+                ?.let { cur -> cardStats.prevWeekDrivingMin + cur }
+        } else null
         val twoWeekLeft = twoWeekUsed?.let { max(0, TWO_WEEK - it) }
+        if (twoWeekUsed != null && liveWeekly != null && cardStats.prevWeekDrivingMin > 0) {
+            notes.add("Два тижні: живий F99B + минулий тиждень з картки (${hm(cardStats.prevWeekDrivingMin)}).")
+        }
 
         // --- Пауза: F925 (накопичена перерва) — найсвіжіше; таймлайн картки — запасний ---
         val pauseElapsed = if (!moving) (liveBreak ?: stats?.restElapsedMin?.takeIf { cardCurrent }) else null
