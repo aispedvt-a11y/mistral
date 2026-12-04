@@ -37,6 +37,16 @@ object CardStore {
         }
     }
 
+    /** Час останнього збереження повної картки (epoch ms) або null, якщо файлу немає. */
+    fun lastSavedAt(context: Context): Long? {
+        return try {
+            val f = File(context.filesDir, FILE_NAME)
+            if (f.exists() && f.length() > 0) f.lastModified() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Зберегти сирі байти .ddd у внутрішню пам'ять застосунку. */
     fun save(context: Context, bytes: ByteArray) {
         try {

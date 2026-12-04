@@ -1,19 +1,25 @@
 package com.mistral.tacho
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.tacho.CardAnalytics
+import com.mistral.tacho.tacho.CardDownload
 import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
@@ -38,6 +44,23 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var link: TachographLink
     private var deviceAddress: String? = null
     private val refreshInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val readInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var readWakeLock: PowerManager.WakeLock? = null
+
+    private lateinit var cardDataText: TextView
+    private lateinit var readCardButton: Button
+    private lateinit var readProgress: ProgressBar
+    private lateinit var readProgressText: TextView
+
+    private val blePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                refresh()
+            } else {
+                statusText.text = "Немає дозволу Bluetooth"
+                logLine("Дозвіл Bluetooth не надано \u2014 підключення до тахографа неможливе")
+            }
+        }
 
     private lateinit var statusText: TextView
     private lateinit var speedText: TextView
@@ -179,6 +202,10 @@ class DriverStateActivity : AppCompatActivity() {
         dutyHintText = findViewById(R.id.dsDutyHintText)
         alertText = findViewById(R.id.dsAlertText)
         dayScheduleText = findViewById(R.id.dsDayScheduleText)
+        cardDataText = findViewById(R.id.dsCardDataText)
+        readCardButton = findViewById(R.id.dsReadCardButton)
+        readProgress = findViewById(R.id.dsReadProgress)
+        readProgressText = findViewById(R.id.dsReadProgressText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -194,8 +221,18 @@ class DriverStateActivity : AppCompatActivity() {
                 logLine("Помилка показу картки: ${e.message}")
             }
         }
+        updateCardDataStrip()
 
-        findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
+        val back = findViewById<Button>(R.id.backButton)
+        if (isTaskRoot) {
+            back.visibility = android.view.View.GONE
+        } else {
+            back.setOnClickListener { finish() }
+        }
+        findViewById<Button>(R.id.dsConnectButton).setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        readCardButton.setOnClickListener { readCardCompact() }
         diagHeader.setOnClickListener {
             val open = diagContainer.visibility == android.view.View.VISIBLE
             diagContainer.visibility = if (open) android.view.View.GONE else android.view.View.VISIBLE
@@ -215,7 +252,15 @@ class DriverStateActivity : AppCompatActivity() {
             }
             renderDecisionPanel()
         } else {
-            refresh()
+            val hasPermission = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                refresh()
+            } else {
+                statusText.text = "Потрібен дозвіл Bluetooth"
+                blePermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            }
         }
     }
 
@@ -306,6 +351,118 @@ class DriverStateActivity : AppCompatActivity() {
                 refreshInProgress.set(false)
             }
         }
+    }
+
+    /**
+     * Компактне зчитування картки прямо з головного екрана: та сама перевірена
+     * послідовність CardDownload, тільки маленьке поле прогресу замість логу.
+     */
+    @SuppressLint("MissingPermission")
+    private fun readCardCompact() {
+        val address = deviceAddress
+        if (address == null) {
+            logLine("Тахограф не вибраний: відкрийте екран «Зв'язок» і підключіться")
+            return
+        }
+        if (!readInProgress.compareAndSet(false, true)) return
+        val hasPermission = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPermission) {
+            readInProgress.set(false)
+            blePermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            return
+        }
+        val device = try {
+            (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+                ?.getRemoteDevice(address)
+        } catch (e: Exception) {
+            logLine("Немає збереженого тахографа: ${e.message}")
+            null
+        }
+        if (device == null) {
+            logLine("Тахограф не знайдений: відкрийте екран «Зв'язок» і підключіться")
+            readInProgress.set(false)
+            return
+        }
+        readCardButton.isEnabled = false
+        readProgress.visibility = android.view.View.VISIBLE
+        readProgress.isIndeterminate = true
+        readProgressText.visibility = android.view.View.VISIBLE
+        readProgressText.text = "Підготовка…"
+        try {
+            readWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MistralTacho:CardReadCompact")
+                .apply { setReferenceCounted(false); acquire(30L * 60L * 1000L) }
+        } catch (_: Exception) {
+        }
+        lifecycleScope.launch {
+            val sid = link.currentSessionId
+            try {
+                val transfer = CardDownload.download(
+                    applicationContext,
+                    link,
+                    device,
+                    log = { msg -> runOnUiThread { logLine(msg) } },
+                    progress = { msg -> runOnUiThread { readProgressText.text = CardDownload.progressLabel(msg) } }
+                )
+                readProgress.isIndeterminate = false
+                readProgress.progress = readProgress.max
+                readProgressText.text = "Готово: %.1f КБ".format(transfer.payload.size / 1024.0)
+                try {
+                    renderCard()
+                } catch (e: Exception) {
+                    logLine("Помилка показу картки: ${e.message}")
+                }
+                try {
+                    renderDecisionPanel()
+                } catch (_: Exception) {
+                }
+                updateCardDataStrip()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                logLine("Зчитування перервано")
+            } catch (e: Exception) {
+                logLine("Помилка зчитування: ${e.message}")
+                readProgressText.text = "Помилка зчитування"
+            } finally {
+                try {
+                    readWakeLock?.let { if (it.isHeld) it.release() }
+                } catch (_: Exception) {
+                }
+                readWakeLock = null
+                readCardButton.isEnabled = true
+                readInProgress.set(false)
+                // Не розриваємо GATT, який вже використовується новою сесiєю (оновлення екрана).
+                if (sid == link.currentSessionId) {
+                    try {
+                        link.disconnectQuietly()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
+    /** Смужка свіжості даних картки: коли зчитано і за який день показуємо аналітику. */
+    private fun updateCardDataStrip() {
+        val savedAt = CardStore.lastSavedAt(this)
+        val latest = CardStore.info?.dailyActivities
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { CardAnalytics.latestLocalDay(it) }
+        if (savedAt == null || CardStore.info == null) {
+            cardDataText.text = "Картка: не зчитана"
+            cardDataText.setTextColor(colorOf(R.color.ds_amber))
+            return
+        }
+        val fmt = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+        val fresh = latest != null && latest.key == todayKey()
+        cardDataText.text = buildString {
+            append("Картка: зчитано ").append(fmt.format(java.util.Date(savedAt)))
+            if (latest != null) {
+                append(" • дані до ").append(CardAnalytics.formatDayKey(latest.key))
+            }
+        }
+        cardDataText.setTextColor(colorOf(if (fresh) R.color.ds_text_dim else R.color.ds_amber))
     }
 
     private fun render(live: LiveReader.LiveState, speedKmh: Double?) {

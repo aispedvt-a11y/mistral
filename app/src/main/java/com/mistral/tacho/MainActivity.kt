@@ -3,6 +3,7 @@ package com.mistral.tacho
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mistral.tacho.ble.TachographLink
 import com.mistral.tacho.export.DddExporter
 import com.mistral.tacho.export.GitHubLogSender
+import com.mistral.tacho.tacho.CardDownload
 import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.CardReader
 import com.mistral.tacho.tacho.LiveReader
@@ -328,7 +330,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readCard() {
-        val device = selectedDevice
+        val device = selectedDevice ?: lastKnownDevice()
         if (device == null) {
             appendLog("Немає вибраного тахографа")
             return
@@ -349,105 +351,18 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             try {
-                // Крок 2а: розбудження сесії (TesterPresent) + перевірка нерухомості.
-                appendLog("Розбудження сесії (TesterPresent)…")
-                // З'єднання могло бути вже закрите (після вкладки «Стан водія», яка
-                // розриває GATT у finally) — обов'язково відновлюємо канал перед пробудженням.
-                if (!link.isConnected) {
-                    appendLog("Відновлення з'єднання (канал: діагностика (LIVE))…")
-                    link.connect(device, TachographLink.Channel.DIAGNOSTICS)
-                }
-                // Пробудження сесії з повторами: перший TesterPresent після підключення
-                // іноді втрачається, а старе GATT-з'єднання може бути мертвим.
-                for (attempt in 1..3) {
-                    try {
-                        LiveReader(link).wakeAndAssertStationary(assertStationarity = false)
-                        break
-                    } catch (e: IllegalStateException) {
-                        val transient = e.message?.let {
-                            it.contains("ТАЙМАУТ") || it.contains("не відповів")
-                        } == true
-                        appendLog("Пробудження: спроба $attempt з 3 не вдалася (${e.message})")
-                        if (!transient || attempt == 3) throw e
-                        // Мертве з'єднання — перевідкриваємо канал заново.
-                        try {
-                            link.disconnectQuietly()
-                        } catch (_: Exception) {
-                        }
-                        // DTCO вимагає паузу, інакше не видає нові кредити на новому з'єднанні.
-                        delay(TachographLink.RECONNECT_PAUSE_MS)
-                        appendLog("Повторне підключення (канал: діагностика (LIVE))…")
-                        link.connect(device, TachographLink.Channel.DIAGNOSTICS)
-                    }
-                }
-
-                // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
-                if (CardStore.hasSavedCard(applicationContext)) {
-                    appendLog("Перевірку швидкості пропущено — попереднє зчитування картки вже завершене")
-                } else {
-                    LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }
-                }
-
-                appendLog("Закриття LIVE-каналу…")
-                link.closeFlowControl()
-
-                // Крок 2в: пауза 5 с — обов'язковий settle між каналами.
-                delay(LIVE_TO_DOWNLOAD_SETTLE_MS)
-
-                // Крок 3: свіже підключення до сервісу завантаження.
-                link.connect(device, TachographLink.Channel.DOWNLOAD)
-
-                // Крок 4: DDP-сесія зчитування картки.
-                // ВАЖЛИВО: цикл TREP 06 (збірка фреймів, ACK) — поза Main-потоком.
-                // Раніше він жив на Dispatchers.Main і разом із перемальовкою логу
-                // затримував ACK за P2-таймер тахографа.
-                val transfer = withContext(Dispatchers.Default) {
-                    CardReader(link).downloadDriverCard(
-                        onProgress = { msg ->
-                            runOnUiThread {
-                                appendLog(msg)
-                                updateTransferProgress(msg)
-                            }
-                        },
-                        onFile = { cumulative, fileNo ->
-                            CardStore.save(applicationContext, cumulative)
-                            runOnUiThread { appendLog("Сирі дані збережено (файл $fileNo, ${cumulative.size} Б)") }
-                        },
-                        onPartial = { bytes, fileNo ->
-                            CardStore.savePartial(applicationContext, bytes)
-                            runOnUiThread { appendLog("Часткові дані збережено (last_card.ddd.partial, файл $fileNo, ${bytes.size} Б)") }
-                        }
-                    )
-                }
+                val transfer = CardDownload.download(
+                    applicationContext,
+                    link,
+                    device,
+                    log = { msg -> runOnUiThread { appendLog(msg) } },
+                    progress = { msg -> runOnUiThread { updateTransferProgress(msg) } }
+                )
                 cardPayload = transfer.payload
-                // Єдине середовище картки: сирі байти .ddd зберігаємо на диску одразу,
-                // щоб вкладка «Стан водія» брала дані звідти навіть після перезапуску.
-                withContext(Dispatchers.IO) { CardStore.save(applicationContext, transfer.payload) }
-                appendLog("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
                 statusText.text = "Картку зчитано (${transfer.payload.size} Б)"
                 readProgress.isIndeterminate = false
                 readProgress.progress = readProgress.max
                 progressText.text = "Готово: ${transfer.submessages} блоків, ${"%.1f".format(transfer.payload.size / 1024.0)} КБ"
-
-                // Розбір .ddd і збереження для вкладки «Стан водія».
-                try {
-                    val info = CardParser.parse(transfer.payload)
-                    CardStore.info = info
-                    appendLog(
-                        "Картка: ${info.fullName ?: "?"}, файлів: ${info.fileCount}, " +
-                            "добових записів: ${info.dailyActivities.size}"
-                    )
-                    CardParser.latestDaily(info.dailyActivities)?.let { d ->
-                        appendLog(
-                            String.format(
-                                "День %02d.%02d: водіння %d хв, відпочинок %d хв",
-                                d.day, d.month, d.drivingMinutes, d.restMinutes
-                            )
-                        )
-                    }
-                } catch (e: Exception) {
-                    appendLog("Розбір .ddd не вдався: ${e.message}")
-                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 appendLog("Зчитування перервано (почато нове підключення)")
                 statusText.text = "Зчитування перервано"
@@ -470,6 +385,19 @@ class MainActivity : AppCompatActivity() {
             }
             updateUiState()
             maybeAutoSendLog()
+        }
+    }
+
+    /** Пристрій з останнього підключення — щоб зчитування працювало і після перезапуску застосунку. */
+    @SuppressLint("MissingPermission")
+    private fun lastKnownDevice(): BluetoothDevice? {
+        val addr = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(KEY_LAST_DEVICE, null) ?: return null
+        return try {
+            val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+            manager.adapter.getRemoteDevice(addr)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -506,7 +434,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateUiState() {
         val connected = link.isConnected
         connectButton.isEnabled = !connected && selectedDevice != null
-        readCardButton.isEnabled = connected && selectedDevice != null
+        readCardButton.isEnabled = connected && (selectedDevice != null || lastKnownDevice() != null)
         exportButton.isEnabled = cardPayload != null
         disconnectButton.isEnabled = connected
         scanButton.isEnabled = !connected
