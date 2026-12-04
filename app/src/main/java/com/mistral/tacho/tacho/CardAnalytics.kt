@@ -127,9 +127,15 @@ object CardAnalytics {
         }
     }
 
-    /** Останній локальний день з даними картки (для показу «хронології сьогодні»). */
+    /** 
+     * Останній локальний день із реальними даними картки. Дні-«переливи» останнього UTC-запису
+     * (кілька синтезованих годин після півночі, далі пусто) пропускаємо — інакше замість
+     * робочого дня показується майже порожня хронологія.
+     */
     fun latestLocalDay(dailies: List<CardParser.DailyActivity>): LocalDay? =
-        localDays(dailies).lastOrNull()
+        localDays(dailies).lastOrNull { d ->
+            d.timeline.any { it in 1..3 } || d.timeline[1439] != -1
+        }
 
     fun formatDayKey(key: Int): String = formatKey(key)
 
@@ -266,40 +272,60 @@ object CardAnalytics {
             }
         }
 
-        // Поточний (триваючий) відпочинок: останній локальний запис = сьогодні або вчора.
+        // Поточний (триваючий) відпочинок і зміна: працюємо з абсолютними локальними хвилинами.
+        // Останній локальний день може бути «переливом» останнього UTC-запису (кілька годин
+        // після півночі), тому лічбу ведемо від останньої хвилини з реальними даними.
         val nowKey = dayKey(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
         val last = locals.last()
         val lastKey = last.key
         val nowMinOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val nowEpochDay = calendarOf(nowKey).timeInMillis / 86_400_000L
+
+        fun epochDayOf(key: Int): Long = calendarOf(key).timeInMillis / 86_400_000L
+        val byDay = HashMap<Long, IntArray>()
+        for (d in locals) byDay[epochDayOf(d.key)] = d.timeline
+
+        // Остання хвилина з реальними даними (t != -1).
+        var lastRealAbs = -1L
+        for (d in locals.asReversed()) {
+            val base = epochDayOf(d.key) * 1440
+            val found = (1439 downTo 0).firstOrNull { d.timeline[it] != -1 }
+            if (found != null) { lastRealAbs = base + found; break }
+        }
 
         var restStart: Int? = null
         var restElapsed: Int? = null
-        val lastTrail = trailingRest(last.timeline)
-        if (lastTrail > 0) {
-            if (lastKey == nowKey) {
-                // Відпочинок почався сьогодні.
-                val start = 1440 - lastTrail
-                if (nowMinOfDay >= start) {
-                    restStart = start
-                    restElapsed = nowMinOfDay - start
-                } else {
-                    restStart = start
+        if (lastRealAbs >= 0) {
+            val lastRealVal = byDay[lastRealAbs / 1440]?.get((lastRealAbs % 1440).toInt())
+            if (lastRealVal == 0) {
+                // Ідемо назад крізь дні, поки триває суцільний rest.
+                var abs = lastRealAbs
+                var guard = 0
+                while (guard++ < 4 * 1440) {
+                    val prev = abs - 1
+                    val v = byDay[prev / 1440]?.get((prev % 1440).toInt())
+                    if (v == 0) abs = prev else break
                 }
-            } else {
-                val diff = ((calendarOf(nowKey).timeInMillis - calendarOf(lastKey).timeInMillis) / 86_400_000L).toInt()
-                if (diff == 1) {
-                    // Відпочинок почався вчора і триває досі.
-                    restStart = 0
-                    restElapsed = lastTrail + nowMinOfDay
+                val runLen = (lastRealAbs - abs + 1).toInt()
+                val startDay = abs / 1440
+                val startMin = (abs % 1440).toInt()
+                restStart = if (startDay == nowEpochDay) startMin else 0
+                val staleMin = (nowEpochDay * 1440 + nowMinOfDay - lastRealAbs).coerceAtLeast(0).toInt()
+                // Дані картки можуть бути старіші за «зараз»: відпочинок вважаємо триваючим,
+                // але не будуємо висновків далі ніж 2 доби від останніх даних.
+                if (staleMin <= 2 * 1440) {
+                    restElapsed = runLen + staleMin
                 }
             }
         }
 
-        // Зміна сьогодні: перша хвилина доби з активністю (не rest) за даними картки.
+        // Зміна сьогодні: перша хвилина доби з РЕАЛЬНОЮ активністю (не rest і не «невідомо»):
+        // ранкові «невідомі» хвилини (картка не вставлена) або перелив останнього запису
+        // не повинні виглядати як початок зміни о 00:00/01:00.
         var shiftStartMin: Int? = null
-        if (lastKey == nowKey) {
+        byDay[nowEpochDay]?.let { todayTl ->
             var m = 0
-            while (m < 1440 && last.timeline[m] == 0) m++
+            while (m < 1440 && (todayTl[m] == 0 || todayTl[m] == -1)) m++
             if (m < 1440) shiftStartMin = m
         }
 
