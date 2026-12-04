@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -67,6 +68,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var extendedDaysLeftText: TextView
     private lateinit var dutyText: TextView
     private lateinit var dutyHintText: TextView
+    private lateinit var alertText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -174,6 +176,7 @@ class DriverStateActivity : AppCompatActivity() {
         diagContainer = findViewById(R.id.dsDiagContainer)
         dutyText = findViewById(R.id.dsDutyText)
         dutyHintText = findViewById(R.id.dsDutyHintText)
+        alertText = findViewById(R.id.dsAlertText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -339,6 +342,8 @@ class DriverStateActivity : AppCompatActivity() {
         heroHintText.text = st.modeHint
         speedText.text = if (speedKmh != null) String.format("%.0f км/год", speedKmh)
                          else "Швидкість: недоступно"
+
+        renderAlerts(st, stats)
 
         // --- КІЛЬЦЯ ---
         // 1. Безперервне водіння 4:30
@@ -743,6 +748,69 @@ class DriverStateActivity : AppCompatActivity() {
         renderTasksStatus()
     }
 
+
+    /**
+     * Банер порушень і попереджень (за зразком BAG/ITD-контролю):
+     * червоний — перевищено ліміт 561/2006, жовтий — ліміт майже вичерпано.
+     */
+    private fun renderAlerts(st: Regulation.Status, stats: CardAnalytics.Stats?) {
+        val dailies = CardStore.info?.dailyActivities ?: emptyList()
+        val latestKey = if (dailies.isEmpty()) null else CardAnalytics.latestLocalDay(dailies)?.key
+        data class A(val text: String, val red: Boolean)
+        val alerts = ArrayList<A>()
+
+        val cont = lastLive?.continuousMinutes
+        if (cont != null) {
+            if (cont > Regulation.CONTINUOUS_LIMIT) {
+                alerts.add(A("ПОРУШЕННЯ, ст. 7: 4:30 безперервного водіння перевищено на " +
+                    hm(cont - Regulation.CONTINUOUS_LIMIT) + " — негайна зупинка на перерву 45 хв", true))
+            } else if (cont >= Regulation.CONTINUOUS_LIMIT - 15) {
+                alerts.add(A("До кінця 4:30 водіння лишилось " + hm(Regulation.CONTINUOUS_LIMIT - cont) +
+                    " — плануй зупинку на перерву 45 хв", false))
+            }
+        }
+
+        st.dailyUsedMin?.let { du ->
+            if (du > st.dailyLimitMin) {
+                alerts.add(A("ПОРУШЕННЯ, ст. 6: денне водіння перевищено: " + hm(du) +
+                    " з " + hm(st.dailyLimitMin), true))
+            }
+        }
+        st.weeklyUsedMin?.let { wu ->
+            if (wu > Regulation.WEEKLY) {
+                alerts.add(A("ПОРУШЕННЯ, ст. 6: тижневе водіння перевищено 56:00 (" + hm(wu) + ")", true))
+            }
+        }
+        st.twoWeekUsedMin?.let { tw ->
+            if (tw > Regulation.TWO_WEEK) {
+                alerts.add(A("ПОРУШЕННЯ, ст. 6: водіння за 2 тижні перевищено 90:00 (" + hm(tw) + ")", true))
+            }
+        }
+
+        if (stats != null && latestKey != null && latestKey == todayKey()) {
+            val ss = stats.shiftStartMinOfDay
+            if (ss != null) {
+                val nowCal = java.util.Calendar.getInstance()
+                val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+                val onDuty = (nowMin - ss).coerceAtLeast(0)
+                if (onDuty > DUTY_LIMIT_REDUCED_MIN) {
+                    alerts.add(A("ПОРУШЕННЯ, ст. 8: зміна триває " + hm(onDuty) +
+                        " — максимум 15:00 зі скороченим відпочинком. Час на відпочинок!", true))
+                } else if (onDuty > DUTY_LIMIT_MIN) {
+                    alerts.add(A("Зміна триває " + hm(onDuty) + " з 13:00 — далі тільки з повним відпочинком 11:00", false))
+                }
+            }
+        }
+
+        if (alerts.isEmpty()) {
+            alertText.visibility = View.GONE
+        } else {
+            alertText.visibility = View.VISIBLE
+            val red = alerts.any { it.red }
+            alertText.setBackgroundResource(if (red) R.drawable.bg_alert_red else R.drawable.bg_alert_amber)
+            alertText.text = alerts.joinToString("\n") { it.text }
+        }
+    }
 
     /** Статус двох задач: поточний стан (LIVE) і дані картки (.ddd). */
     private fun renderTasksStatus() {

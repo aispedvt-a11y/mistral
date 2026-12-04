@@ -68,6 +68,18 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/dsAlertText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_alert_red"
+            android:padding="12dp"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            android:textColor="@color/ds_text" />
+
         <!-- HERO: режим + великий відлік + максимум водіння -->
         <LinearLayout
             android:layout_width="match_parent"
