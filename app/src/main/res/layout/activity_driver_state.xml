@@ -130,6 +130,27 @@
                 android:textSize="12sp" />
 
             <TextView
+                android:id="@+id/dsDutyText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFeatureSettings="tnum"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsDutyHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
+
+            <TextView
                 android:id="@+id/heroHintText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -231,7 +252,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Десятка — день з їздою понад 9:00, макс 2 на тиждень. Дев’ятка — нічний відпочинок 9:00 замість 11:00, макс 3 між тижневими відпочинками."
+                android:text="Десятка — день з їздою понад 9:00, макс 2 на тиждень. Ст. 12: повернення на базу/додому на тижневий відпочинок дозволяє перевищити денну/тижневу їзду на 1 год (до 11:00), на регулярний тижневий 45:00 — на 2 год (до 12:00, якщо перед додатковою їздою була перерва 30 хв); потрібна ручна позначка на тахографі, компенсація відпочинком до кінця 3-го тижня.&#10;Дев’ятка — добовий відпочинок 9:00..10:59, макс 3 між тижневими; лічильник скидає тижневий відпочинок (45:00 або скорочений 24:00). Спліт 3:00+9:00 — це повний добовий відпочинок, дев’ятку НЕ витрачає."
                 android:textColor="@color/ds_text_dim"
                 android:textSize="11sp" />
         </LinearLayout>

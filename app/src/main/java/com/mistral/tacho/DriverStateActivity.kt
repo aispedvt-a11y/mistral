@@ -65,6 +65,8 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var shiftUntilHintText: TextView
     private lateinit var reducedRestsLeftText: TextView
     private lateinit var extendedDaysLeftText: TextView
+    private lateinit var dutyText: TextView
+    private lateinit var dutyHintText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -170,6 +172,8 @@ class DriverStateActivity : AppCompatActivity() {
         extendedDaysLeftText = findViewById(R.id.dsExtendedDaysLeftText)
         diagHeader = findViewById(R.id.dsDiagHeader)
         diagContainer = findViewById(R.id.dsDiagContainer)
+        dutyText = findViewById(R.id.dsDutyText)
+        dutyHintText = findViewById(R.id.dsDutyHintText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -442,6 +446,30 @@ class DriverStateActivity : AppCompatActivity() {
             shiftUntilText.text = "Зміна: невідомо"
             shiftUntilText.setTextColor(colorOf(R.color.ds_text_dim))
             shiftUntilHintText.text = "Потрібні дані: F99A/F99B (LIVE) або свіжа картка .ddd"
+        }
+
+        // --- ЗМІНА (робочий час): з якої години відкрита і яка допустима довжина ---
+        val shiftStart = stats?.shiftStartMinOfDay
+        if (shiftStart != null) {
+            val nowCal = java.util.Calendar.getInstance()
+            val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+            val onDuty = (nowMin - shiftStart).coerceAtLeast(0)
+            val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            fun clockAt(minOfDay: Int): String {
+                val c = java.util.Calendar.getInstance()
+                c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                c.set(java.util.Calendar.MINUTE, 0)
+                c.add(java.util.Calendar.MINUTE, minOfDay)
+                return fmt.format(c.time)
+            }
+            dutyText.text = "Зміна з " + clockAt(shiftStart) + " — на зміні " + Regulation.hm(onDuty) + " з 13:00"
+            dutyText.setTextColor(colorOf(if (onDuty > 780) R.color.ds_red else R.color.ds_text))
+            dutyHintText.text = "Межа зміни: до " + clockAt(shiftStart + 780) +
+                " (зі скороченим відпочинком 9:00 — до " + clockAt(shiftStart + 900) + ")"
+        } else {
+            dutyText.text = "Зміна: немає даних картки за сьогодні"
+            dutyText.setTextColor(colorOf(R.color.ds_text_dim))
+            dutyHintText.text = "Зчитайте або імпортуйте свіжу .ddd — початок зміни беремо з таймлайну картки"
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
@@ -877,5 +905,11 @@ class DriverStateActivity : AppCompatActivity() {
 
         /** Повний добовий відпочинок: 11 год. */
         const val FULL_REST_MIN = 660
+
+        /** Максимальна довжина зміни (добовий цикл 24 год мінус повний відпочинок 11 год). */
+        const val DUTY_LIMIT_MIN = 780
+
+        /** Максимальна довжина зміни зі скороченим відпочинком 9 год (24 - 9). */
+        const val DUTY_LIMIT_REDUCED_MIN = 900
     }
 }

@@ -26,7 +26,9 @@ object CardAnalytics {
         /** Останній завершений міждобовий відпочинок, хв. */
         val lastRestMin: Int?,
         /** Дата (key) останнього запису картки. */
-        val lastDayKey: Int?
+        val lastDayKey: Int?,
+        /** Хвилина доби, з якої почалася зміна сьогодні (перший non-rest хвилинний запис), або null. */
+        val shiftStartMinOfDay: Int?
     )
 
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
@@ -49,6 +51,20 @@ object CardAnalytics {
         else if (week == 1 && c.get(Calendar.MONTH) == Calendar.DECEMBER) year + 1
         else year
         return weekYear * 100L + week
+    }
+
+    /** Чи є в таймлайні ділянка rest тривалістю >= minLen хв, що повністю закінчується до beforeMinute. */
+    private fun hasRestRunBefore(tl: IntArray, beforeMinute: Int, minLen: Int): Boolean {
+        var start = -1
+        for (m in 0 until beforeMinute) {
+            if (tl[m] == 0) {
+                if (start < 0) start = m
+            } else {
+                if (start >= 0 && m - start >= minLen) return true
+                start = -1
+            }
+        }
+        return start >= 0 && beforeMinute - start >= minLen
     }
 
     fun trailingRest(tl: IntArray): Int {
@@ -78,7 +94,7 @@ object CardAnalytics {
     }
 
     fun analyze(dailies: List<CardParser.DailyActivity>, now: Calendar): Stats {
-        if (dailies.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null)
+        if (dailies.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
         val nowWeek = weekId(now)
         val nowWeekYear = now.get(Calendar.YEAR)
         val prevWeekCal = (now.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
@@ -89,7 +105,14 @@ object CardAnalytics {
         var extendedDays = 0
 
         // Відпочинки між сусідніми днями (безперервний rest через північ).
-        data class Rest(val key: Int, val minutes: Int, val startMinOfDay: Int?)
+        data class Rest(
+            val key: Int,
+            val minutes: Int,
+            val startMinOfDay: Int?,
+            val prevTimeline: IntArray?,
+            val ownTimeline: IntArray?,
+            val trailingLen: Int
+        )
         val rests = ArrayList<Rest>()
 
         val sorted = dailies.sortedBy { it.year * 10000 + it.month * 100 + it.day }
@@ -111,23 +134,27 @@ object CardAnalytics {
                 val diffDays = ((cal.timeInMillis - prevCal.timeInMillis) / 86_400_000L).toInt()
                 if (diffDays == 1) {
                     val r = trailingRest(prev.timeline) + leadingRest(d.timeline)
-                    if (r > 0) rests.add(Rest(key, r, null))
+                    if (r > 0) rests.add(Rest(key, r, null, prev.timeline, null, trailingRest(prev.timeline)))
                 }
             }
         }
 
         // Відпочинки всередині доби (не через північ): суцільні ділянки rest >= 540 хв.
         // Ділянки, що торкаються 00:00/23:59, пропускаємо — їх уже враховано вище разом із сусіднім днем.
+        var prevTl: IntArray? = null
         for (d in sorted) {
             var start = -1
             for (m in 0 until 1440) {
                 if (d.timeline[m] == 0) {
                     if (start < 0) start = m
                 } else {
-                    if (start > 0 && m - start >= 540) rests.add(Rest(dayKey(d.year, d.month, d.day), m - start, start))
+                    if (start > 0 && m - start >= 540) {
+                        rests.add(Rest(dayKey(d.year, d.month, d.day), m - start, start, prevTl, d.timeline, 0))
+                    }
                     start = -1
                 }
             }
+            prevTl = d.timeline
         }
         rests.sortBy { it.key }
 
@@ -137,7 +164,15 @@ object CardAnalytics {
             if (r.minutes >= 1440) {
                 reducedRests = 0 // тижневий відпочинок (45 год або скорочений 24 год) — лічильник скидається
             } else if (r.minutes >= 540 && r.minutes < 660) {
-                reducedRests++ // скорочений добовий відпочинок: 9:00..10:59 (повний 11:00 не рахується)
+                // Спліт-відпочинок 3:00 + 9:00 = повний добовий відпочинок (ст. 8.2) — дев'ятку НЕ витрачає.
+                val isSplit = if (r.startMinOfDay != null) {
+                    (r.ownTimeline != null && hasRestRunBefore(r.ownTimeline, r.startMinOfDay, 180)) ||
+                        (r.prevTimeline != null && hasRestRunBefore(r.prevTimeline, 1440, 180))
+                } else {
+                    r.prevTimeline != null && r.trailingLen > 0 &&
+                        hasRestRunBefore(r.prevTimeline, 1440 - r.trailingLen, 180)
+                }
+                if (!isSplit) reducedRests++ // скорочений добовий відпочинок: 9:00..10:59
             }
         }
 
@@ -170,6 +205,14 @@ object CardAnalytics {
             }
         }
 
+        // Зміна сьогодні: перша хвилина доби з активністю (не rest) за даними картки.
+        var shiftStartMin: Int? = null
+        if (lastKey == nowKey) {
+            var m = 0
+            while (m < 1440 && last.timeline[m] == 0) m++
+            if (m < 1440) shiftStartMin = m
+        }
+
         val lastRest = rests.lastOrNull()?.minutes
 
         return Stats(
@@ -181,7 +224,8 @@ object CardAnalytics {
             restStartMinute = restStart,
             restElapsedMin = restElapsed,
             lastRestMin = lastRest,
-            lastDayKey = lastKey
+            lastDayKey = lastKey,
+            shiftStartMinOfDay = shiftStartMin
         )
     }
 }
