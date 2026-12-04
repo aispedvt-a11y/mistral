@@ -14,6 +14,28 @@ object CardStore {
     var info: CardParser.CardInfo? = null
 
     private const val FILE_NAME = "last_card.ddd"
+    private const val PARTIAL_NAME = "last_card.ddd.partial"
+
+    /**
+     * Часткові дані після обриву передачі — окремий файл, щоб не
+     * перезаписувати останню ПОВНУ картку.
+     */
+    fun savePartial(context: Context, bytes: ByteArray) {
+        try {
+            File(context.filesDir, PARTIAL_NAME).writeBytes(bytes)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Чи є вже збережена повна картка від попереднього зчитування. */
+    fun hasSavedCard(context: Context): Boolean {
+        return try {
+            val f = File(context.filesDir, FILE_NAME)
+            f.exists() && f.length() > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /** Зберегти сирі байти .ddd у внутрішню пам'ять застосунку. */
     fun save(context: Context, bytes: ByteArray) {

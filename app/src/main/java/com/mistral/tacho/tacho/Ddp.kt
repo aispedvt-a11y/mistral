@@ -168,6 +168,12 @@ object Ddp {
         /** Кількість підкадрів, зібраних у поточному ланцюзі (для діагностики таймаутів). */
         fun submessagesSoFar(): Int = submessages
 
+        /**
+         * Зріз вже зібраних байтів для аварійного збереження часткової передачі.
+         * Повертає null, якщо жодного підкадра із даними ще не дійшло. */
+        @Synchronized
+        fun snapshot(): ByteArray? = if (total > 0) merge() else null
+
         @Synchronized
         fun push(message: ByteArray): PushResult {
             if (done) return PushResult.Error("передача вже завершена")

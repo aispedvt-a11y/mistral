@@ -375,6 +375,9 @@ class TachographLink(context: Context) {
                     // ЗАЙВИЙ writeCredit(1) ПРИБРАНО: після нього VU мав 33 кредити при вікні 32,
                     // що зсувало flow-control і голодувало вікно передачі.
                     log("Flow-control \u0432\u0456\u0434\u043a\u0440\u0438\u0442\u043e (\u0432\u0456\u043a\u043d\u043e " + creditWindow + " \u043a\u0440\u0435\u0434\u0438\u0442\u0456\u0432)")
+                    val fifo = fifoChar
+                    log("GATT-запис: FIFO [" + propsOf(fifoChar) + "], Credits [" + propsOf(creditsChar) + "], writeType=" +
+                        (if (fifo != null && fifo.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) "WRITE_NO_RESPONSE" else "WRITE_DEFAULT"))
                     // Push-канал живих даних потрібен ЛИШЕ на LIVE-каналі: на DOWNLOAD під час
                     // зчитування картки LIVE-PUSH створює зайвий трафік і збиває передачу TREP 06.
                     if (channel != Channel.DOWNLOAD) {
@@ -840,6 +843,17 @@ class TachographLink(context: Context) {
         grantCreditWaiters(0, "Відключено")
     }
 
+    private fun propsOf(c: BluetoothGattCharacteristic?): String {
+        if (c == null) return "характеристика відсутня"
+        val p = StringBuilder()
+        if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) p.append("write ")
+        if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) p.append("writeNoResponse ")
+        if (c.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) p.append("read ")
+        if (c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) p.append("notify ")
+        if (c.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) p.append("indicate ")
+        return p.toString().trim()
+    }
+
     /** Кредит для тахографа пишеться строго у характеристику Credits. */
     private suspend fun writeCredit(count: Int) {
         writeTo(creditsChar, byteArrayOf(count.toByte()))
@@ -870,7 +884,26 @@ class TachographLink(context: Context) {
                     @Suppress("DEPRECATION")
                     c.writeType = writeType
                     @Suppress("DEPRECATION")
-                    if (!g.writeCharacteristic(c)) rejected = true
+                    if (!g.writeCharacteristic(c)) {
+                        rejected = true
+                    } else {
+                        // Чекаємо підтвердження стеку (onCharacteristicWrite), але недовго:
+                        // таймаут не вважаємо помилкою, GATT-статус ≠ SUCCESS — повторюємо.
+                        val confirmed: Boolean? = try {
+                            kotlinx.coroutines.withTimeoutOrNull(WRITE_CALLBACK_WAIT_MS) {
+                                suspendCancellableCoroutine { cont ->
+                                    writeQueue.add(cont)
+                                    cont.invokeOnCancellation { writeQueue.remove(cont) }
+                                }
+                                true
+                            }
+                        } catch (e: IllegalStateException) {
+                            false
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        }
+                        if (confirmed == false) rejected = true
+                    }
                 } else {
                     try {
                         suspendCancellableCoroutine { cont ->
@@ -960,6 +993,9 @@ class TachographLink(context: Context) {
         private const val WRITE_ATTEMPTS = 12
         private const val WRITE_RETRY_DELAY_MS = 50L
         private const val WRITE_PACING_MS = 60L
+
+        /** Максимальне очікування onCharacteristicWrite для WRITE_NO_RESPONSE. */
+        private const val WRITE_CALLBACK_WAIT_MS = 1_000L
 
         /** Пауза перед новим GATT-з'єднанням, якщо попереднє ще було відкрите. */
         const val RECONNECT_PAUSE_MS = 15_000L

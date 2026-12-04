@@ -382,8 +382,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
-                if (!LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }) {
+                if (CardStore.hasSavedCard(applicationContext)) {
+                    appendLog("Перевірку швидкості пропущено — попереднє зчитування картки вже завершене")
+                } else if (!LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }) {
                     statusText.text = "Транспорт рухається — зчитування відкладено"
+                    updateUiState()
                     return@launch
                 }
 
@@ -411,6 +414,10 @@ class MainActivity : AppCompatActivity() {
                         onFile = { cumulative, fileNo ->
                             CardStore.save(applicationContext, cumulative)
                             runOnUiThread { appendLog("Сирі дані збережено (файл $fileNo, ${cumulative.size} Б)") }
+                        },
+                        onPartial = { bytes, fileNo ->
+                            CardStore.savePartial(applicationContext, bytes)
+                            runOnUiThread { appendLog("Часткові дані збережено (last_card.ddd.partial, файл $fileNo, ${bytes.size} Б)") }
                         }
                     )
                 }
