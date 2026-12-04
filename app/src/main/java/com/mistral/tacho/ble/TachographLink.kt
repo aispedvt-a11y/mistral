@@ -570,7 +570,7 @@ class TachographLink(context: Context) {
         // the target ONLY between complete ITS messages - never mid-message. Granting
         // multi-credit top-ups mid-message aborts DTCO-KN transfers; starving the window
         // stalls RequestUpload (VU has no credits left to answer).
-        synchronized(receiveWindowLock) { receiveWindow -= 1 }
+        synchronized(receiveWindowLock) { if (receiveWindow > 0) receiveWindow -= 1 }
         log("\u25c0 FIFO ${value.size} \u0411: " + value.joinToString(" ") { String.format("%02X", it) }.take(120))
         val assembled = itsAssembler.push(value)
         when (assembled) {
@@ -791,6 +791,9 @@ class TachographLink(context: Context) {
         if (remaining > 0) kotlinx.coroutines.delay(remaining)
     }
 
+    /** Миттєве відхилення запису стеком Android («зайнято») — можна повторити. */
+    private class WriteBusyException : IllegalStateException("writeCharacteristic відхилено")
+
     /** Чекає кредит, потім пише [0x01,0x01, payload] у FIFO. */
     private suspend fun sendFramed(payload: ByteArray, label: String) {
         if (peerClosed) throw IllegalStateException("Тахограф закрив flow-control")
@@ -842,22 +845,57 @@ class TachographLink(context: Context) {
         writeTo(creditsChar, byteArrayOf(count.toByte()))
     }
 
+    /**
+     * Запис у GATT-характеристику за схемою еталонного tachoextract:
+     * WRITE_TYPE_NO_RESPONSE, якщо властивість є (інакше VU може проігнорувати
+     * значення credits), повтор при миттєвому відхиленні («зайнято») і пауза
+     * після кожного запису, щоб FIFO-запис і запис кредитів не пішли підряд.
+     */
     private suspend fun writeTo(target: BluetoothGattCharacteristic?, chunk: ByteArray) {
         val g = gatt ?: throw IllegalStateException("Немає з'єднання")
         val c = target ?: throw IllegalStateException("характеристика не знайдена")
         writeMutex.withLock {
-            suspendCancellableCoroutine { cont ->
-                writeQueue.add(cont)
-                cont.invokeOnCancellation { writeQueue.remove(cont) }
-                @Suppress("DEPRECATION")
-                c.value = chunk
-                @Suppress("DEPRECATION")
-                val ok = g.writeCharacteristic(c)
-                if (!ok && cont.isActive) {
-                    writeQueue.remove(cont)
-                    cont.resumeWithException(IllegalStateException("writeCharacteristic відхилено"))
+            @Suppress("DEPRECATION")
+            val writeType = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            else
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            var attempt = 0
+            while (true) {
+                attempt++
+                var rejected = false
+                if (writeType == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) {
+                    @Suppress("DEPRECATION")
+                    c.value = chunk
+                    @Suppress("DEPRECATION")
+                    c.writeType = writeType
+                    @Suppress("DEPRECATION")
+                    if (!g.writeCharacteristic(c)) rejected = true
+                } else {
+                    try {
+                        suspendCancellableCoroutine { cont ->
+                            writeQueue.add(cont)
+                            cont.invokeOnCancellation { writeQueue.remove(cont) }
+                            @Suppress("DEPRECATION")
+                            c.value = chunk
+                            @Suppress("DEPRECATION")
+                            c.writeType = writeType
+                            @Suppress("DEPRECATION")
+                            val ok = g.writeCharacteristic(c)
+                            if (!ok && cont.isActive) {
+                                writeQueue.remove(cont)
+                                cont.resumeWithException(WriteBusyException())
+                            }
+                        }
+                    } catch (e: WriteBusyException) {
+                        rejected = true
+                    }
                 }
+                if (!rejected) break
+                if (attempt >= WRITE_ATTEMPTS) throw IllegalStateException("writeCharacteristic відхилено після $attempt спроб")
+                kotlinx.coroutines.delay(WRITE_RETRY_DELAY_MS)
             }
+            kotlinx.coroutines.delay(WRITE_PACING_MS)
         }
     }
 
@@ -919,6 +957,9 @@ class TachographLink(context: Context) {
         private const val UDS_TIMEOUT_MS = 4_000L
         private const val UDS_DEADLINE_MS = 30_000L
         private const val P3_GUARD_MS = 100L
+        private const val WRITE_ATTEMPTS = 12
+        private const val WRITE_RETRY_DELAY_MS = 50L
+        private const val WRITE_PACING_MS = 60L
 
         /** Пауза перед новим GATT-з'єднанням, якщо попереднє ще було відкрите. */
         const val RECONNECT_PAUSE_MS = 15_000L

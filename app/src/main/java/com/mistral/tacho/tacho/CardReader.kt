@@ -179,8 +179,8 @@ class CardReader(private val link: TachographLink) {
                         if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
                             ackTransmissions++
                             onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
-                            link.sendApp(ack)
                             link.topUpCreditsNow()
+                            link.sendApp(ack)
                             continue
                         }
                         throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с, файл $fileNo, блоків " + assembler.submessagesSoFar() + ")")
@@ -208,9 +208,9 @@ class CardReader(private val link: TachographLink) {
                         }
                         lastAck = result.nextAck
                         ackTransmissions = 1
-                        link.sendApp(result.nextAck)
-                        // Поповнення вікна — ЛИШЕ після ACK (пріоритет ACK над кредитами).
+                        // Порядок еталонного tachoextract: кредити — ПЕРЕД ACK.
                         link.topUpCreditsNow()
+                        link.sendApp(result.nextAck)
                     }
                     is Ddp.CardAssembler.PushResult.Complete -> {
                         allChunks.add(result.payload)
