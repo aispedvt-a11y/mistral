@@ -3,6 +3,8 @@ package com.mistral.tacho
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 
@@ -22,16 +24,21 @@ class ActivityStripView @JvmOverloads constructor(
     var timeline: IntArray? = null
 
     private val paint = Paint()
+    private val clipPath = Path()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val tl = timeline ?: run {
-            paint.color = 0xFF232E3A.toInt()
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            return
-        }
         val w = width.toFloat()
         val h = height.toFloat()
+        val r = 8f * resources.displayMetrics.density
+        clipPath.reset()
+        clipPath.addRoundRect(RectF(0f, 0f, w, h), r, r, Path.Direction.CW)
+        canvas.clipPath(clipPath)
+        val tl = timeline ?: run {
+            paint.color = 0xFF232E3A.toInt()
+            canvas.drawRect(0f, 0f, w, h, paint)
+            return
+        }
         paint.color = 0xFF232E3A.toInt()
         canvas.drawRect(0f, 0f, w, h, paint)
 

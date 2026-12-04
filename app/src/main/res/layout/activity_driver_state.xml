@@ -12,7 +12,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Заголовок -->
+        <!-- Шапка -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -43,11 +43,36 @@
                 android:text="Оновити" />
         </LinearLayout>
 
-        <!-- HERO: поточний режим + великий відлік -->
+        <!-- Статус-рядок шапки -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/dsUpdatedAtText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/dsSpeedText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- HERO: режим + великий відлік + максимум водіння -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_card"
             android:gravity="center_horizontal"
             android:orientation="vertical"
@@ -60,14 +85,15 @@
                 android:letterSpacing="0.12"
                 android:text="ОЧІКУВАННЯ"
                 android:textColor="@color/ds_text_dim"
-                android:textSize="26sp"
+                android:textSize="24sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/heroCountdownText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
+                android:fontFeatureSettings="tnum"
                 android:text="—"
                 android:textColor="@color/ds_text"
                 android:textSize="60sp"
@@ -82,36 +108,40 @@
                 android:textSize="14sp" />
 
             <TextView
-                android:id="@+id/heroHintText"
-                android:layout_width="match_parent"
+                android:id="@+id/dsShiftUntilText"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:fontFeatureSettings="tnum"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsShiftUntilHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:gravity="center"
                 android:lineSpacingExtra="3dp"
                 android:text=""
                 android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
+                android:textSize="12sp" />
 
             <TextView
-                android:id="@+id/dsSpeedText"
-                android:layout_width="wrap_content"
+                android:id="@+id/heroHintText"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text=""
-                android:textColor="@color/ds_text"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/dsUpdatedAtText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:lineSpacingExtra="3dp"
                 android:text=""
                 android:textColor="@color/ds_text_dim"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Кільцеві графіки: безперервне / день / тиждень -->
+        <!-- ЛІМІТИ ЗАРАЗ: 3 кільця + 90:00 + лічильники -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -137,26 +167,26 @@
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingContinuous"
                     android:layout_width="0dp"
-                    android:layout_height="168dp"
+                    android:layout_height="150dp"
                     android:layout_weight="1" />
 
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingDaily"
                     android:layout_width="0dp"
-                    android:layout_height="168dp"
+                    android:layout_height="150dp"
                     android:layout_weight="1" />
 
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingWeekly"
                     android:layout_width="0dp"
-                    android:layout_height="168dp"
+                    android:layout_height="150dp"
                     android:layout_weight="1" />
             </LinearLayout>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:text="ДВА ТИЖНІ — 90:00"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
@@ -168,73 +198,36 @@
                 android:layout_height="14dp"
                 android:layout_marginTop="6dp" />
 
-            <TextView
-                android:id="@+id/dsTwoWeekText"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="13sp" />
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/dsExtendedDaysLeftText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:text=""
+                    android:textColor="@color/ds_text"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/dsReducedRestsLeftText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="end"
+                    android:text=""
+                    android:textColor="@color/ds_text"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- ЗМІНА СЬОГОДНІ + ЗАПАСИ ТИЖНЯ -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsShiftUntilText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="—"
-                android:textColor="@color/ds_text"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsShiftUntilHintText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="3dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/dsReducedRestsLeftText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text=""
-                android:textColor="@color/ds_text"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/dsExtendedDaysLeftText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text=""
-                android:textColor="@color/ds_text"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <!-- ПАУЗА / ПЕРЕРВА: рівні 15 / 45 хв -->
+        <!-- ПЕРЕРВА 15 + 30 -->
         <LinearLayout
             android:id="@+id/dsBreakCard"
             android:layout_width="match_parent"
@@ -258,6 +251,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:fontFeatureSettings="tnum"
                 android:text="—"
                 android:textColor="@color/ds_text"
                 android:textSize="34sp"
@@ -272,10 +266,37 @@
                 android:max="45"
                 android:progressDrawable="@drawable/progress_rounded" />
 
+            <!-- Засічка 15 хв = 1/3 смуги -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:orientation="horizontal">
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
+
+                <View
+                    android:layout_width="2dp"
+                    android:layout_height="match_parent"
+                    android:background="@color/ds_card_inner" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="2" />
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -305,81 +326,18 @@
                 android:textSize="14sp" />
 
             <TextView
-                android:id="@+id/dsBreakHintText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="3dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- БАЛАНС ТИЖНЯ -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="БАЛАНС ТИЖНЯ"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsWeekDrivingText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text=""
-                android:textColor="@color/ds_text"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/dsWeekLeftText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/dsExtendedText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/dsReducedRestText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
-
-            <TextView
                 android:id="@+id/dsRestNowText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:fontFeatureSettings="tnum"
                 android:lineSpacingExtra="3dp"
                 android:text=""
                 android:textColor="@color/ds_text"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Картка водія -->
+        <!-- КАРТКА ВОДІЯ -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -406,13 +364,6 @@
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/importButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Імпорт .ddd з файлу" />
-
             <TextView
                 android:id="@+id/dsDayLabelText"
                 android:layout_width="match_parent"
@@ -428,6 +379,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:fontFeatureSettings="tnum"
                 android:text=""
                 android:textColor="@color/ds_text"
                 android:textSize="14sp" />
@@ -437,6 +389,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:fontFeatureSettings="tnum"
                 android:lineSpacingExtra="3dp"
                 android:text=""
                 android:textColor="@color/ds_text_dim"
@@ -447,6 +400,126 @@
                 android:layout_width="match_parent"
                 android:layout_height="34dp"
                 android:layout_marginTop="10dp" />
+
+            <!-- Шкала часу 0..24 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="start"
+                    android:text="00"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="06"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="12"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="18"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="24"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <!-- Легенда -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="@color/ds_legend_drive" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="водіння"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_gravity="center_vertical"
+                    android:layout_marginStart="12dp"
+                    android:background="@color/ds_legend_work" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="робота"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_gravity="center_vertical"
+                    android:layout_marginStart="12dp"
+                    android:background="@color/ds_legend_avail" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="готовність"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_gravity="center_vertical"
+                    android:layout_marginStart="12dp"
+                    android:background="@color/ds_legend_rest" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="пауза"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/dsDaysListText"
@@ -460,7 +533,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Варіанти зараз -->
+        <!-- ЩО ЦЕ ЗНАЧИТЬ ЗАРАЗ -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -496,19 +569,9 @@
                 android:text=""
                 android:textColor="@color/ds_amber"
                 android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/dsTasksStatusText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingExtra="3dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Джерела даних -->
+        <!-- Спойлер: діагностика і довідка -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -518,66 +581,86 @@
             android:padding="20dp">
 
             <TextView
+                android:id="@+id/dsDiagHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ДЖЕРЕЛА ДАНИХ ЦЬОГО ТАХОГРАФА"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsSourcesText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="4dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <!-- Довідка -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="ДОВІДКА — РЕГЛАМЕНТ (ЄС) 561/2006"
+                android:text="ДІАГНОСТИКА І ДОВІДКА ▸"
                 android:textColor="@color/ds_text"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <LinearLayout
+                android:id="@+id/dsDiagContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="4dp"
-                android:text="• Водіння без перерви: 4,5 год → перерва 45 хв (можна 15+30)\n• Добове водіння: 9 год; до 10 год — двічі на тиждень\n• Тижневе: 56 год; два тижні поспіль: 90 год\n• Добовий відпочинок: 11 год (скорочений 9 год — ≤3 разів між тижневими)\n• Тижневий відпочинок: 45 год (скорочений 24 год)"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="ДЖЕРЕЛА ДАНИХ ЦЬОГО ТАХОГРАФА"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/dsSourcesText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/dsTasksStatusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/importButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Імпорт .ddd з файлу" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text="ДОВІДКА — РЕГЛАМЕНТ (ЄС) 561/2006"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text="• Водіння без перерви: 4,5 год → перерва 45 хв (можна 15+30)\n• Добове водіння: 9 год; до 10 год — двічі на тиждень\n• Тижневе: 56 год; два тижні поспіль: 90 год\n• Добовий відпочинок: 11 год (скорочений 9 год — ≤3 разів між тижневими)\n• Тижневий відпочинок: 45 год (скорочений 24 год)"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/dsLogText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
-
-        <Button
-            android:id="@+id/backButtonBottom"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Назад" />
-
-        <TextView
-            android:id="@+id/dsLogText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:fontFamily="monospace"
-            android:textColor="@color/ds_text_dim"
-            android:textSize="11sp" />
 
         <Space
             android:layout_width="match_parent"

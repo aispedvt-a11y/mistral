@@ -55,9 +55,11 @@ class RingGaugeView @JvmOverloads constructor(
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
+        fontFeatureSettings = "tnum"
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
+        fontFeatureSettings = "tnum"
     }
     private val rect = RectF()
 

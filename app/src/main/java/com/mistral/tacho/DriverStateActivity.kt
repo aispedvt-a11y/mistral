@@ -44,16 +44,12 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var breakLeftText: TextView
     private lateinit var breakProgress: ProgressBar
     private lateinit var continuousText: TextView
-    private lateinit var breakHintText: TextView
     private lateinit var breakHeaderText: TextView
     private lateinit var sourcesText: TextView
     private lateinit var logText: TextView
     private lateinit var refreshButton: Button
-    private lateinit var weekDrivingText: TextView
-    private lateinit var weekLeftText: TextView
-    private lateinit var twoWeekText: TextView
-    private lateinit var extendedText: TextView
-    private lateinit var reducedRestText: TextView
+    private lateinit var diagHeader: TextView
+    private lateinit var diagContainer: android.view.View
     private lateinit var restNowText: TextView
     private lateinit var optionsText: TextView
     private lateinit var tasksStatusText: TextView
@@ -153,16 +149,10 @@ class DriverStateActivity : AppCompatActivity() {
         breakLeftText = findViewById(R.id.dsBreakLeftText)
         breakProgress = findViewById(R.id.dsBreakProgress)
         continuousText = findViewById(R.id.dsContinuousText)
-        breakHintText = findViewById(R.id.dsBreakHintText)
         breakHeaderText = findViewById(R.id.dsBreakCardHeader)
         sourcesText = findViewById(R.id.dsSourcesText)
         logText = findViewById(R.id.dsLogText)
         refreshButton = findViewById(R.id.refreshButton)
-        weekDrivingText = findViewById(R.id.dsWeekDrivingText)
-        weekLeftText = findViewById(R.id.dsWeekLeftText)
-        twoWeekText = findViewById(R.id.dsTwoWeekText)
-        extendedText = findViewById(R.id.dsExtendedText)
-        reducedRestText = findViewById(R.id.dsReducedRestText)
         restNowText = findViewById(R.id.dsRestNowText)
         optionsText = findViewById(R.id.dsOptionsText)
         tasksStatusText = findViewById(R.id.dsTasksStatusText)
@@ -178,6 +168,8 @@ class DriverStateActivity : AppCompatActivity() {
         shiftUntilHintText = findViewById(R.id.dsShiftUntilHintText)
         reducedRestsLeftText = findViewById(R.id.dsReducedRestsLeftText)
         extendedDaysLeftText = findViewById(R.id.dsExtendedDaysLeftText)
+        diagHeader = findViewById(R.id.dsDiagHeader)
+        diagContainer = findViewById(R.id.dsDiagContainer)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -195,7 +187,11 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
-        findViewById<Button>(R.id.backButtonBottom).setOnClickListener { finish() }
+        diagHeader.setOnClickListener {
+            val open = diagContainer.visibility == android.view.View.VISIBLE
+            diagContainer.visibility = if (open) android.view.View.GONE else android.view.View.VISIBLE
+            diagHeader.text = if (open) "ДІАГНОСТИКА І ДОВІДКА ▸" else "ДІАГНОСТИКА І ДОВІДКА ▾"
+        }
         findViewById<Button>(R.id.importButton).setOnClickListener {
             importLauncher.launch(arrayOf("*/*"))
         }
@@ -338,7 +334,7 @@ class DriverStateActivity : AppCompatActivity() {
             Regulation.Mode.UNKNOWN -> ""
         }
         heroHintText.text = st.modeHint
-        speedText.text = if (speedKmh != null) String.format("Швидкість: %.0f км/г", speedKmh)
+        speedText.text = if (speedKmh != null) String.format("%.0f км/год", speedKmh)
                          else "Швидкість: недоступно"
 
         // --- КІЛЬЦЯ ---
@@ -350,11 +346,11 @@ class DriverStateActivity : AppCompatActivity() {
             val col = if (cLeft <= 15) R.color.ds_red
                       else if (cLeft <= 60) R.color.ds_orange
                       else R.color.ds_green
-            ringContinuous.value = contUsed
+            ringContinuous.value = cLeft
             ringContinuous.arcColor = colorOf(col)
             ringContinuous.centerText = Regulation.hm(cLeft)
             ringContinuous.centerTextColor = colorOf(col)
-            ringContinuous.subText = "подолано " + Regulation.hm(contUsed)
+            ringContinuous.subText = "з 4:30"
         } else {
             ringContinuous.value = 0
             ringContinuous.arcColor = colorOf(R.color.ds_track)
@@ -372,12 +368,11 @@ class DriverStateActivity : AppCompatActivity() {
             val col = if (dLeft <= 0) R.color.ds_red
                       else if (dLeft <= 60) R.color.ds_orange
                       else R.color.ds_green
-            ringDaily.value = dayUsed
+            ringDaily.value = dLeft
             ringDaily.arcColor = colorOf(col)
             ringDaily.centerText = Regulation.hm(dLeft)
             ringDaily.centerTextColor = colorOf(col)
-            ringDaily.subText = "подолано " + Regulation.hm(dayUsed) +
-                (if (st.dailyLimitMin == Regulation.DAILY_EXT) " (день 10:00)" else "")
+            ringDaily.subText = "з " + Regulation.hm(st.dailyLimitMin)
         } else {
             ringDaily.value = 0
             ringDaily.arcColor = colorOf(R.color.ds_track)
@@ -395,11 +390,11 @@ class DriverStateActivity : AppCompatActivity() {
             val col = if (wLeft <= 0) R.color.ds_red
                       else if (wLeft <= 300) R.color.ds_orange
                       else R.color.ds_green
-            ringWeekly.value = weekUsed
+            ringWeekly.value = wLeft
             ringWeekly.arcColor = colorOf(col)
             ringWeekly.centerText = Regulation.hm(wLeft)
             ringWeekly.centerTextColor = colorOf(col)
-            ringWeekly.subText = "подолано " + Regulation.hm(weekUsed)
+            ringWeekly.subText = "з 56:00"
         } else {
             ringWeekly.value = 0
             ringWeekly.arcColor = colorOf(R.color.ds_track)
@@ -450,18 +445,18 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
-            reducedRestsLeftText.text = "Скорочені відпочинки (дев'ятки 9:00): лишилось $rrLeft з $REDUCED_RESTS_MAX між тижневими відпочинками"
+            reducedRestsLeftText.text = "Відпочинки 9:00: ${REDUCED_RESTS_MAX - rrLeft}/$REDUCED_RESTS_MAX"
             reducedRestsLeftText.setTextColor(colorOf(if (rrLeft == 0) R.color.ds_red else R.color.ds_text))
         } else {
-            reducedRestsLeftText.text = "Скорочені відпочинки: невідомо — потрібні дані картки (.ddd)"
+            reducedRestsLeftText.text = "Відпочинки 9:00: —"
             reducedRestsLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
         val extLeft = stats?.extendedDaysUsed?.let { (EXTENDED_DAYS_MAX - it).coerceAtLeast(0) }
         if (extLeft != null) {
-            extendedDaysLeftText.text = "Десятки (дні по 10:00): лишилось $extLeft з $EXTENDED_DAYS_MAX цього тижня"
+            extendedDaysLeftText.text = "Дні 10:00: ${EXTENDED_DAYS_MAX - extLeft}/$EXTENDED_DAYS_MAX"
             extendedDaysLeftText.setTextColor(colorOf(if (extLeft == 0) R.color.ds_amber else R.color.ds_text))
         } else {
-            extendedDaysLeftText.text = "Десятки: невідомо — потрібні дані картки (.ddd)"
+            extendedDaysLeftText.text = "Дні 10:00: —"
             extendedDaysLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
 
@@ -498,7 +493,6 @@ class DriverStateActivity : AppCompatActivity() {
             breakProgress.progress = 0
             continuousText.text = "Безперервне водіння: невідоме (F923 не відповів)"
         }
-        breakHintText.text = if (st.options.isEmpty()) "" else st.options.joinToString("\n") { "• $it" }
 
         // --- ВАРІАНТИ + ПРИМІТКИ ---
         optionsText.text = if (st.options.isEmpty()) ""
@@ -541,11 +535,6 @@ class DriverStateActivity : AppCompatActivity() {
             dayLabel.text = ""
             strip.timeline = null
             strip.invalidate()
-            weekDrivingText.text = ""
-            weekLeftText.text = ""
-            twoWeekText.text = ""
-            extendedText.text = ""
-            reducedRestText.text = ""
             restNowText.text = ""
             daysList.text = ""
             renderDecisionPanel()
@@ -574,18 +563,13 @@ class DriverStateActivity : AppCompatActivity() {
             renderDecisionPanel()
             return
         }
-        dailyDriving.text = String.format(
-            "Денне водіння: %d год %02d хв%s",
-            daily.drivingMinutes / 60, daily.drivingMinutes % 60,
-            if (daily.distanceKm > 0) " • пробіг ${daily.distanceKm} км" else ""
-        )
+        dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes) +
+            (if (daily.distanceKm > 0) " • пробіг ${daily.distanceKm} км" else "")
         val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
         dailyLeft.text = when {
-            left <= 0 -> "ДЕННИЙ ЛІМІТ 9 год ВИЧЕРПАНО"
-            else -> String.format(
-                "Залишок: %d год %02d хв з 9:00 (10 год — двічі на тиждень) • відпочинок за день: %d год %02d хв",
-                left / 60, left % 60, daily.restMinutes / 60, daily.restMinutes % 60
-            )
+            left <= 0 -> "ДЕННИЙ ЛІМІТ 9:00 ВИЧЕРПАНО"
+            else -> "Залишок: " + Regulation.hm(left) +
+                " з 9:00 (10:00 — двічі на тиждень) • відпочинок за день: " + Regulation.hm(daily.restMinutes)
         }
         dailyLeft.setTextColor(
             if (left <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
@@ -597,7 +581,7 @@ class DriverStateActivity : AppCompatActivity() {
         renderDecisionPanel()
     }
 
-    private fun hm(min: Int): String = String.format("%d год %02d хв", min / 60, min % 60)
+    private fun hm(min: Int): String = Regulation.hm(min)
 
     /**
      * Тривалість поточної паузи (хв) з таймлайну картки — тільки якщо дані за сьогодні.
@@ -748,7 +732,7 @@ class DriverStateActivity : AppCompatActivity() {
         val t = StringBuilder()
         t.append("1. ПОТОЧНИЙ СТАН (LIVE-канал)\n")
         t.append(mark(speed != null, " підключення + швидкість F902"))
-        if (speed != null) t.append(" (оздово ${lastRefreshTime ?: "—"})\n") else t.append("\n")
+        if (speed != null) t.append(" (оновлено ${lastRefreshTime ?: "—"})\n") else t.append("\n")
         t.append(mark(live?.continuousMinutes != null, " безперервне водіння F923"))
         t.append("\n")
         t.append(if (live?.dailyMinutes != null) "✓ F99A/F99B/F925 — цей DTCO віддає денні/тижневі суми\n"
@@ -808,47 +792,6 @@ class DriverStateActivity : AppCompatActivity() {
         try {
             val stats = CardAnalytics.analyze(info.dailyActivities)
 
-            weekDrivingText.text = String.format(
-                "Тижневе водіння: %d год %02d хв", stats.weekDrivingMin / 60, stats.weekDrivingMin % 60
-            )
-            val weekLeft = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
-            val periodSuffix = referenceDateSuffix(info)
-            weekLeftText.text = when {
-                weekLeft <= 0 -> "Тижневий ліміт 56 год ВИЧЕРПАНО$periodSuffix"
-                else -> String.format(
-                    "Залишок тижня: %d год %02d хв з 56:00%s", weekLeft / 60, weekLeft % 60, periodSuffix
-                )
-            }
-            weekLeftText.setTextColor(
-                if (weekLeft <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
-            )
-
-            val twLeft = TWO_WEEK_LIMIT_MIN - stats.twoWeekMin
-            twoWeekText.text = when {
-                twLeft <= 0 -> "Два тижні (90 год): ЛІМІТ ВИЧЕРПАНО"
-                else -> String.format(
-                    "Два тижні: %d год %02d хв з 90:00 — лишилось %d год %02d хв",
-                    stats.twoWeekMin / 60, stats.twoWeekMin % 60, twLeft / 60, twLeft % 60
-                )
-            }
-            twoWeekText.setTextColor(
-                if (twLeft <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
-            )
-
-            val extLeft = (EXTENDED_DAYS_MAX - stats.extendedDaysUsed).coerceAtLeast(0)
-            extendedText.text = "Подовжені дні (10 год водіння): використано " +
-                "${stats.extendedDaysUsed} з 2 — лишилось $extLeft"
-            extendedText.setTextColor(
-                if (extLeft <= 0) colorOf(R.color.ds_amber) else colorOf(R.color.ds_text_dim)
-            )
-
-            val rrLeft = (REDUCED_RESTS_MAX - stats.reducedRestsUsed).coerceAtLeast(0)
-            reducedRestText.text = "Скорочені відпочинки (9 год): використано " +
-                "${stats.reducedRestsUsed} з 3 — лишилось $rrLeft"
-            reducedRestText.setTextColor(
-                if (rrLeft <= 0) colorOf(R.color.ds_amber) else colorOf(R.color.ds_text_dim)
-            )
-
             restNowText.text = restNowDescription(stats)
         } catch (e: Exception) {
             logLine("Помилка аналітики тижня: ${e.message}")
@@ -864,19 +807,16 @@ class DriverStateActivity : AppCompatActivity() {
         if (elapsed != null) {
             val to9 = REDUCED_REST_MIN - elapsed
             val to11 = FULL_REST_MIN - elapsed
-            val sb = StringBuilder(String.format("Відпочинок триває %d год %02d хв", elapsed / 60, elapsed % 60))
-            if (to11 > 0) sb.append(String.format("\n• до повного 11 год — %d хв", to11))
+            val sb = StringBuilder("Відпочинок триває " + hm(elapsed))
+            if (to11 > 0) sb.append("\n• до повного 11:00 — " + hm(to11))
             else sb.append("\n• повний 11 год — ВИКОНАНО")
-            if (to9 > 0) sb.append(String.format("\n• до скороченого 9 год — %d хв", to9))
+            if (to9 > 0) sb.append("\n• до скороченого 9:00 — " + hm(to9))
             else sb.append("\n• скорочений 9 год — ВИКОНАНО")
             return sb.toString()
         }
 
         stats.lastRestMin?.let {
-            return String.format(
-                "Відпочинок зараз не триває.\nОстанній завершений добовий відпочинок: %d год %02d хв",
-                it / 60, it % 60
-            )
+            return "Відпочинок зараз не триває.\nОстанній завершений добовий відпочинок: " + hm(it)
         }
         return "Даних про відпочинок у картці немає"
     }
