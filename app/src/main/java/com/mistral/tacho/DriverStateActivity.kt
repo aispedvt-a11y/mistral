@@ -485,7 +485,7 @@ class DriverStateActivity : AppCompatActivity() {
                     .append(" — ").append(Regulation.hm(w.restLikeMinutes)).append(" (скорочений).\n")
                     .append("   Борг ").append(Regulation.hm(debt)).append(" відпочинку (ст. 8.6), віддати до ")
                     .append(weeklyDate(dl)).append(" — ")
-                    .append(if (repaid) "ймовірно віддано (знайдено подовжений відпочинок)." else "НЕ віддано.")
+                    .append(if (repaid) "ймовірно віддано (знайдено подовжений відпочинок)." else "звір з видруком тахографа.")
                     .append("\n")
                 if (!repaid) {
                     openDebtMin += debt
@@ -511,22 +511,18 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
-        sb.append("\n🛞 ДЕСЯТКИ (їзда понад 9:00, ст. 6.2):\n")
+        sb.append("\n🛞 ДЕСЯТКИ (їзда 10:00, ст. 6.2):\n")
         if (tens.isEmpty()) {
-            sb.append("• у поточному циклі не використано.\n")
+            sb.append("• у поточному циклі не використано (дозволено 2 на тиждень, компенсації не потребують).\n")
         } else {
             for (d in tens) {
-                val repaid = entries.any { later -> later.key > d.key && later.minutes >= 720 }
-                sb.append("• ").append(weeklyDate(d.key)).append(" — їзда ").append(Regulation.hm(d.drivingMinutes))
-                    .append(" → +1:00 до відпочинку (ст. 12.2) — ")
-                    .append(if (repaid) "ймовірно віддано (відпочинок 12:00+)." else "борг висить.")
-                    .append("\n")
-                if (!repaid) openDebtMin += 60
+                sb.append("• ").append(weeklyDate(d.key)).append(" — їзда ").append(Regulation.hm(d.drivingMinutes)).append("\n")
             }
+            sb.append("Дні з їздою 10:00 боргів не створюють. Зміна понад 13:00 (ст. 12.2) теж без окремого боргу — відпочинок після неї зараховується як завжди.\n")
         }
 
         if (openDebtMin > 0) {
-            sb.append("\n⏰ РАЗОМ боргів: ").append(Regulation.hm(openDebtMin))
+            sb.append("\n⏰ Орієнтовний борг (звір з видруком): ").append(Regulation.hm(openDebtMin))
             earliestDeadline?.let { sb.append(", найближчий строк віддачі — ").append(weeklyDate(it)) }
             sb.append(".\n")
         } else if (weeklies.isNotEmpty() || tens.isNotEmpty()) {
@@ -810,11 +806,11 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         // --- Великі клітинки залишку на головному екрані ---
-        fun leftCell(v: TextView, sub: TextView, left: Int?, limit: Int) {
+        fun leftCell(v: TextView, sub: TextView, left: Int?, limit: Int, label: String) {
             if (left == null) {
                 v.text = "—"
                 v.setTextColor(colorOf(R.color.ds_text_dim))
-                sub.text = "немає даних"
+                sub.text = label
             } else {
                 v.text = Regulation.hm(left)
                 v.setTextColor(colorOf(when {
@@ -822,12 +818,12 @@ class DriverStateActivity : AppCompatActivity() {
                     left <= 60 -> R.color.ds_orange
                     else -> R.color.ds_green
                 }))
-                sub.text = "з " + Regulation.hm(limit)
+                sub.text = label + " з " + Regulation.hm(limit)
             }
         }
-        leftCell(glDailyLeftText, glDailySubText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin)
-        leftCell(glWeeklyLeftText, glWeeklySubText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY)
-        leftCell(glTwoWeekLeftText, glTwoWeekSubText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK)
+        leftCell(glDailyLeftText, glDailySubText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin, "ДЕНЬ")
+        leftCell(glWeeklyLeftText, glWeeklySubText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY, "ТИЖДЕНЬ")
+        leftCell(glTwoWeekLeftText, glTwoWeekSubText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK, "2 ТИЖНІ")
 
         // --- ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ ---
         val driveLeftCandidates = listOfNotNull(st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin)
@@ -968,18 +964,18 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
-            reducedRestsLeftText.text = "Дев\u2019ятки: ${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"
+            reducedRestsLeftText.text = "${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"
             reducedRestsLeftText.setTextColor(colorOf(if (rrLeft == 0) R.color.ds_red else R.color.ds_text))
         } else {
-            reducedRestsLeftText.text = "Відпочинки 9:00: —"
+            reducedRestsLeftText.text = "—"
             reducedRestsLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
         val extLeft = stats?.extendedDaysUsed?.let { (EXTENDED_DAYS_MAX - it).coerceAtLeast(0) }
         if (extLeft != null) {
-            extendedDaysLeftText.text = "Десятки: ${EXTENDED_DAYS_MAX - extLeft}/${EXTENDED_DAYS_MAX}"
+            extendedDaysLeftText.text = "${EXTENDED_DAYS_MAX - extLeft}/${EXTENDED_DAYS_MAX}"
             extendedDaysLeftText.setTextColor(colorOf(if (extLeft == 0) R.color.ds_amber else R.color.ds_text))
         } else {
-            extendedDaysLeftText.text = "Дні 10:00: —"
+            extendedDaysLeftText.text = "—"
             extendedDaysLeftText.setTextColor(colorOf(R.color.ds_text_dim))
         }
 

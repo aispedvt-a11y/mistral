@@ -157,7 +157,7 @@
                 android:letterSpacing="0.12"
                 android:text="ОЧІКУВАННЯ"
                 android:textColor="@color/ds_text_dim"
-                android:textSize="18sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -167,7 +167,7 @@
                 android:fontFeatureSettings="tnum"
                 android:text="—"
                 android:textColor="@color/ds_text"
-                android:textSize="44sp"
+                android:textSize="48sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -203,7 +203,7 @@
             android:maxLines="2"
             android:text=""
             android:textColor="@color/ds_text"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
@@ -230,20 +230,11 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
-        <!-- Десятки і дев'ятки: іконки, щоб зчитувалось з погляду -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="&#128734; РЕЗЕРВИ ВОДІННЯ"
-            android:textColor="@color/ds_text_dim"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
+        <!-- Один ряд з 4 колонок: руль перший — день водіння -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bg_card"
             android:orientation="horizontal"
             android:padding="8dp">
@@ -259,24 +250,88 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="&#128734;"
-                    android:textSize="15sp" />
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:id="@+id/glDailyLeftText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/glDailySubText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="&#128197;"
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:id="@+id/glWeeklyLeftText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/glWeeklySubText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="&#128734;"
+                    android:textSize="22sp" />
 
                 <TextView
                     android:id="@+id/dsExtendedDaysLeftText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFeatureSettings="tnum"
-                    android:text=""
+                    android:text="—"
                     android:textColor="@color/ds_text"
-                    android:textSize="17sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="десятки • день 10:00"
+                    android:text="десятки"
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp" />
+                    android:textSize="10sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -290,140 +345,26 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="&#128719;"
-                    android:textSize="15sp" />
+                    android:textSize="22sp" />
 
                 <TextView
                     android:id="@+id/dsReducedRestsLeftText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFeatureSettings="tnum"
-                    android:text=""
+                    android:text="—"
                     android:textColor="@color/ds_text"
-                    android:textSize="17sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="дев&apos;ятки • відпочинок 9:00"
+                    android:text="девʼятки"
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp" />
+                    android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
-
-        <!-- Залишки лімітів: 3 великі клітинки -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_card"
-            android:orientation="horizontal"
-            android:padding="10dp">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128666; ДЕНЬ"
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glDailyLeftText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="—"
-                    android:textColor="@color/ds_text"
-                    android:textSize="21sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glDailySubText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128197; ТИЖДЕНЬ"
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glWeeklyLeftText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="—"
-                    android:textColor="@color/ds_text"
-                    android:textSize="21sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glWeeklySubText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128197; 2 ТИЖНІ"
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glTwoWeekLeftText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="—"
-                    android:textColor="@color/ds_text"
-                    android:textSize="21sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/glTwoWeekSubText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="@color/ds_text_dim"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Десятки і дев'ятки -->
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -470,6 +411,33 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="◀ До головного екрана" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="📅 Два тижні поспіль (ліміт 90:00)"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/glTwoWeekLeftText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="—"
+                android:textColor="@color/ds_text"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/glTwoWeekSubText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/heroHintText"
