@@ -27,6 +27,7 @@ import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
 import com.mistral.tacho.tacho.Regulation
 import com.mistral.tacho.ui.BarGaugeView
+import com.mistral.tacho.ui.CalendarGridView
 import com.mistral.tacho.ui.RingGaugeView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,6 +103,19 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var weeklyList: LinearLayout
     private lateinit var analysisScroll: android.view.View
     private lateinit var analysisList: LinearLayout
+    private lateinit var analysisCalendar: CalendarGridView
+    private lateinit var analysisDayCard: android.view.View
+    private lateinit var dsMonthTitle: TextView
+    private lateinit var dsDayTitle: TextView
+    private lateinit var dsDayStrip: ActivityStripView
+    private lateinit var dsDayLegendRow: LinearLayout
+    private lateinit var dsDayStatsRow: LinearLayout
+    private lateinit var dsDayIssues: LinearLayout
+    private lateinit var dsDayEvents: LinearLayout
+    private var analysisYear: Int = 0
+    private var analysisMonth0: Int = 0
+    private var selectedDayKey: Int = 0
+    private var filterMode: Int = 0
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
@@ -232,6 +246,32 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyList = findViewById(R.id.weeklyList)
         analysisScroll = findViewById(R.id.analysisScroll)
         analysisList = findViewById(R.id.analysisList)
+        analysisCalendar = findViewById(R.id.analysisCalendar)
+        analysisDayCard = findViewById(R.id.analysisDayCard)
+        dsMonthTitle = findViewById(R.id.dsMonthTitle)
+        dsDayTitle = findViewById(R.id.dsDayTitle)
+        dsDayStrip = findViewById(R.id.dsDayStrip)
+        dsDayLegendRow = findViewById(R.id.dsDayLegendRow)
+        dsDayStatsRow = findViewById(R.id.dsDayStatsRow)
+        dsDayIssues = findViewById(R.id.dsDayIssues)
+        dsDayEvents = findViewById(R.id.dsDayEvents)
+        findViewById<Button>(R.id.dsMonthPrev).setOnClickListener {
+            analysisMonth0--
+            if (analysisMonth0 < 0) { analysisMonth0 = 11; analysisYear-- }
+            selectedDayKey = 0
+            if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+        }
+        findViewById<Button>(R.id.dsMonthNext).setOnClickListener {
+            analysisMonth0++
+            if (analysisMonth0 > 11) { analysisMonth0 = 0; analysisYear++ }
+            selectedDayKey = 0
+            if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+        }
+        findViewById<Button>(R.id.dsFilterAll).setOnClickListener { setAnalysisFilter(0) }
+        findViewById<Button>(R.id.dsFilterViol).setOnClickListener { setAnalysisFilter(1) }
+        findViewById<Button>(R.id.dsFilterWarn).setOnClickListener { setAnalysisFilter(2) }
+        findViewById<Button>(R.id.dsFilterOk).setOnClickListener { setAnalysisFilter(3) }
+        updateFilterChips()
         glDailyLeftText = findViewById(R.id.glDailyLeftText)
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
         glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
@@ -505,7 +545,7 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyList.removeAllViews()
         val dailies = CardStore.info?.dailyActivities
         if (dailies.isNullOrEmpty()) {
-            addRow(weeklyList, "Немає даних картки.\n\nЗчитай картку (або імпортуй .ddd) — тут з'являться тижневі відпочинки, дев'ятки, десятки і борги.")
+            addRow(weeklyList, "Немає даних картки.\n\nЗчитай картку (або імпортуй .ddd) — тут з'являться тижневі відпочинки, дев'ятки і десятки.")
             return
         }
         val entries = CardAnalytics.restEntries(dailies)
@@ -515,69 +555,123 @@ class DriverStateActivity : AppCompatActivity() {
         val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
         val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
 
-        var openDebt = 0
-        var earliestDl: Int? = null
-        for (w in weeklies) {
-            if (w.restLikeMinutes < 2700) {
-                val debt = 2700 - w.restLikeMinutes
-                val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
-                if (!repaid) {
-                    openDebt += debt
-                    val dl = weeklyDeadlineKey(w.key)
-                    earliestDl = minOf(earliestDl ?: dl, dl)
-                }
-            }
-        }
-
-        addHeader(weeklyList, "СТАН ЦИКЛУ (від останнього тижневого)")
-        addRow(weeklyList, "🛏 Дев'ятки ${nines.size}/3      🛞 Десятки ${tens.size}/2", R.color.ds_text, true, 17f)
-        if (openDebt > 0) {
-            addRow(weeklyList, "⏰ Борг ≈ ${Regulation.hm(openDebt)} відпочинку" +
-                (earliestDl?.let { " • строк ${weeklyDate(it)}" } ?: ""), R.color.ds_amber, true, 14f)
-        } else {
-            addRow(weeklyList, "✓ Боргів відпочинку немає", R.color.ds_green, true, 14f)
-        }
-
-        addHeader(weeklyList, "ТИЖНЕВІ ВІДПОЧИНКИ (найсвіжіші зверху)")
-        if (weeklies.isEmpty()) {
-            addRow(weeklyList, "• не знайдено — потрібно ≥ 24:00 підряд", R.color.ds_text_dim)
-        }
-        for (w in weeklies.takeLast(6).asReversed()) {
-            if (w.restLikeMinutes >= 2700) {
-                addRow(weeklyList, "✓ ${weeklyDate(w.key)} — повний ${Regulation.hm(w.restLikeMinutes)}",
-                    R.color.ds_green, true, 15f)
-            } else {
-                val debt = 2700 - w.restLikeMinutes
-                val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
-                val dl = weeklyDeadlineKey(w.key)
-                addRow(weeklyList, "⚠ ${weeklyDate(w.key)} — скорочений ${Regulation.hm(w.restLikeMinutes)}",
-                    R.color.ds_amber, true, 15f)
-                addRow(weeklyList, "Борг ${Regulation.hm(debt)} • віддати до ${weeklyDate(dl)} • " +
-                    if (repaid) "ймовірно віддано" else "звір з видруком",
-                    R.color.ds_text, false, 13f, indent = true)
-            }
-        }
-
-        addHeader(weeklyList, "ДЕВ'ЯТКИ ЦИКЛУ — відпочинок 9:00–10:59")
-        if (nines.isEmpty()) {
-            addRow(weeklyList, "• поки не використано", R.color.ds_text_dim)
-        }
-        for (r in nines.asReversed()) {
-            addRow(weeklyList, "• ${weeklyDate(r.key)} — ${Regulation.hm(r.minutes)}", R.color.ds_text, false, 14f)
-        }
+        addHeader(weeklyList, "\uD83D\uDE9B ДЕВ'ЯТКИ ЦИКЛУ — відпочинки 9:00–10:59 між тижневими")
+        weeklyList.addView(pipsRow(nines.size, 3, R.color.ds_green, "${nines.size} з 3 використано"))
         if (nines.size >= 3) {
             addRow(weeklyList, "⚠ Ліміт 3 вичерпано — до тижневого лише повні 11:00!", R.color.ds_red, true, 13f)
         }
 
-        addHeader(weeklyList, "ДЕСЯТКИ ЦИКЛУ — їзда 10:00 (без компенсацій)")
-        if (tens.isEmpty()) {
-            addRow(weeklyList, "• поки не використано", R.color.ds_text_dim)
+        addHeader(weeklyList, "\u23F1 ДЕСЯТКИ ЦИКЛУ — дні з їздою понад 9:00 (макс 2/тиждень)")
+        weeklyList.addView(pipsRow(tens.size, 2, R.color.ds_green, "${tens.size} з 2 використано"))
+
+        addHeader(weeklyList, "\uD83D\uDECF ТИЖНЕВІ ВІДПОЧИНКИ — ціль 45:00")
+        if (weeklies.isEmpty()) {
+            addRow(weeklyList, "• не знайдено — потрібно ≥ 24:00 підряд", R.color.ds_text_dim)
         }
-        for (d in tens.asReversed()) {
-            addRow(weeklyList, "• ${weeklyDate(d.key)} — їзда ${Regulation.hm(d.drivingMinutes)}", R.color.ds_text, false, 14f)
+        for (w in weeklies.takeLast(6).asReversed()) {
+            weeklyList.addView(weeklyRestCard(w, entries))
+        }
+
+        if (nines.isNotEmpty()) {
+            addHeader(weeklyList, "ДНІ З ДЕВ'ЯТКАМИ (тап → лог дня)")
+            for (r in nines.asReversed()) {
+                weeklyList.addView(dayLinkRow(r.key, "\uD83D\uDECF ${weeklyDate(r.key)} — відпочинок ${Regulation.hm(r.minutes)}", R.color.ds_amber))
+            }
+        }
+        if (tens.isNotEmpty()) {
+            addHeader(weeklyList, "ДНІ З ДЕСЯТКАМИ (тап → лог дня)")
+            for (dd in tens.asReversed()) {
+                weeklyList.addView(dayLinkRow(dd.key, "\u23F1 ${weeklyDate(dd.key)} — їзда ${Regulation.hm(dd.drivingMinutes)}", R.color.ds_orange))
+            }
         }
         addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
             R.color.ds_text_dim, false, 11f)
+    }
+
+    /** Рядок-«піпси»: заповнені/порожні кружечки + підпис. */
+    private fun pipsRow(used: Int, max: Int, colorRes: Int, caption: String): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(0, dp(2), 0, dp(2))
+        for (i in 0 until max) {
+            val tv = TextView(this)
+            tv.text = if (i < used) "●" else "○"
+            tv.setTextColor(colorOf(if (i < used) colorRes else R.color.ds_track))
+            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 26f)
+            tv.setPadding(0, 0, dp(6), 0)
+            row.addView(tv)
+        }
+        val cap = TextView(this)
+        cap.text = caption
+        cap.setTextColor(colorOf(R.color.ds_text))
+        cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        cap.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        cap.gravity = android.view.Gravity.CENTER_VERTICAL
+        row.addView(cap)
+        return row
+    }
+
+    /** Картка тижневого відпочинку: смуга заповнення до 45:00 + борг, тап → аналіз дня. */
+    private fun weeklyRestCard(w: CardAnalytics.RestEntry, entries: List<CardAnalytics.RestEntry>): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(10), dp(8), dp(10), dp(8))
+        val bg = android.graphics.drawable.GradientDrawable()
+        bg.setColor(colorOf(R.color.ds_card))
+        bg.cornerRadius = dp(10).toFloat()
+        card.background = bg
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(4), 0, dp(4)) }
+
+        val full = w.restLikeMinutes >= 2700
+        val col = if (full) R.color.ds_green else R.color.ds_amber
+        val title = TextView(this)
+        title.text = "${weeklyDate(w.key)} — " +
+            (if (full) "ПОВНИЙ " else "СКОРОЧЕНИЙ ") + Regulation.hm(w.restLikeMinutes)
+        title.setTextColor(colorOf(col))
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        card.addView(title)
+
+        val bar = BarGaugeView(this)
+        bar.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(10)
+        )
+        bar.max = 2700
+        bar.value = w.restLikeMinutes
+        bar.fillColor = colorOf(col)
+        card.addView(bar)
+
+        if (!full) {
+            val debt = 2700 - w.restLikeMinutes
+            val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
+            val dl = weeklyDeadlineKey(w.key)
+            addRow(card, "Борг ${Regulation.hm(debt)} • віддати до ${weeklyDate(dl)} • " +
+                if (repaid) "ймовірно віддано" else "звір з видруком", R.color.ds_amber, false, 12f)
+        }
+        card.setOnClickListener { openAnalysisDay(w.key) }
+        return card
+    }
+
+    /** Клікабельне посилання на день: відкриває його в графічному аналізі. */
+    private fun dayLinkRow(key: Int, text: String, colorRes: Int): View {
+        val tv = TextView(this)
+        tv.text = "$text  ›"
+        tv.setTextColor(colorOf(colorRes))
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        tv.setPadding(dp(6), dp(6), dp(6), dp(6))
+        tv.setOnClickListener { openAnalysisDay(key) }
+        return tv
+    }
+
+    /** Відкрити конкретний день у вкладці «Аналіз» (гіперпосилання). */
+    private fun openAnalysisDay(key: Int) {
+        selectedDayKey = key
+        analysisYear = key / 10000
+        analysisMonth0 = (key / 100) % 100 - 1
+        showAnalysis(true)
     }
 
     private fun dowName(key: Int): String {
@@ -662,95 +756,300 @@ class DriverStateActivity : AppCompatActivity() {
         return out
     }
 
-    private fun renderAnalysis() {
-        analysisList.removeAllViews()
-        val dailies = CardStore.info?.dailyActivities
-        if (dailies.isNullOrEmpty()) {
-            addRow(analysisList, "Немає даних картки для аналізу. Зчитай картку або імпортуй .ddd.")
-            return
-        }
+    private class DayAnalysis(
+        val key: Int,
+        val severity: Int,
+        val markers: List<Int>,
+        val issues: List<Pair<Int, String>>,
+        val day: CardAnalytics.LocalDay
+    )
+
+    private class DayEvent(val start: Int, val end: Int, val label: String, val colorRes: Int)
+
+    private fun mondayKeyOf(key: Int): Int {
+        val c = java.util.Calendar.getInstance()
+        c.clear()
+        c.set(key / 10000, (key / 100) % 100 - 1, key % 100)
+        val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+        val toMonday = if (dow == java.util.Calendar.SUNDAY) -6 else java.util.Calendar.MONDAY - dow
+        c.add(java.util.Calendar.DAY_OF_MONTH, toMonday)
+        return c.get(java.util.Calendar.YEAR) * 10000 +
+            (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    /** Серйозність кожного дня: 2 = порушення, 1 = зауваження, 0 = чисто + маркери подій. */
+    private fun computeDayAnalysis(
+        dailies: List<CardParser.DailyActivity>
+    ): Pair<List<DayAnalysis>, Map<Int, Int>> {
         val locals = CardAnalytics.localDays(dailies)
         val entries = CardAnalytics.restEntries(dailies)
         val restByEnd = HashMap<Int, MutableList<CardAnalytics.RestEntry>>()
         for (r in entries) {
             if (r.minutes > 0) restByEnd.getOrPut(r.key) { ArrayList() }.add(r)
         }
-
-        addRow(analysisList, "Період даних: ${weeklyDate(locals.first().key)} — ${weeklyDate(locals.last().key)} " +
-            "(${locals.size} дн.)", R.color.ds_text_dim, false, 12f)
-
-        // тижневі суми їзди + кількість десяток
-        fun mondayKey(key: Int): Int {
-            val c = java.util.Calendar.getInstance()
-            c.clear()
-            c.set(key / 10000, (key / 100) % 100 - 1, key % 100)
-            val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
-            val toMonday = if (dow == java.util.Calendar.SUNDAY) -6 else java.util.Calendar.MONDAY - dow
-            c.add(java.util.Calendar.DAY_OF_MONTH, toMonday)
-            return c.get(java.util.Calendar.YEAR) * 10000 +
-                (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
-        }
-        val weekDriving = HashMap<Int, Int>()
         val weekTens = HashMap<Int, Int>()
         for (d in locals) {
-            val wk = mondayKey(d.key)
-            weekDriving[wk] = (weekDriving[wk] ?: 0) + d.drivingMinutes
+            val wk = mondayKeyOf(d.key)
             if (d.drivingMinutes > 540) weekTens[wk] = (weekTens[wk] ?: 0) + 1
         }
-
-        var viol = 0
-        var warn = 0
-        var lastWeekKey = -1
-        for (d in locals.asReversed()) {
-            val wk = mondayKey(d.key)
-            if (wk != lastWeekKey) {
-                lastWeekKey = wk
-                val dr = weekDriving[wk] ?: 0
-                val tn = weekTens[wk] ?: 0
-                val over = dr > Regulation.WEEKLY
-                addRow(analysisList, "ТИЖДЕНЬ ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • десяток $tn/2",
-                    if (over) R.color.ds_red else R.color.ds_text_dim, true, 12f)
-                if (over) viol++
-            }
-            val issues = analyzeDayIssues(d, weekTens[wk] ?: 0).toMutableList()
-
+        val out = ArrayList<DayAnalysis>()
+        for (d in locals) {
+            val issues = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0).toMutableList()
+            val markers = ArrayList<Int>()
             for (r in restByEnd[d.key].orEmpty()) {
                 when {
-                    r.minutes in 540..659 -> issues.add(R.color.ds_amber to "скорочений відпочинок ${Regulation.hm(r.minutes)} (дев'ятка)")
-                    r.minutes < 660 && r.minutes >= 180 -> issues.add(R.color.ds_red to "відпочинок ${Regulation.hm(r.minutes)} — менше 9:00 (ст. 8.2)")
-                    r.minutes < 180 -> issues.add(R.color.ds_amber to "короткий відпочинок ${Regulation.hm(r.minutes)} на межі діб — перевір розбитий 3+9")
+                    r.minutes in 540..659 -> {
+                        issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.minutes)} (дев'ятка)")
+                        markers.add(colorOf(R.color.ds_amber))
+                    }
+                    r.minutes < 660 && r.minutes >= 180 ->
+                        issues.add(R.color.ds_red to "\uD83D\uDECF відпочинок ${Regulation.hm(r.minutes)} — менше 9:00 (ст. 8.2)")
+                    r.minutes < 180 ->
+                        issues.add(R.color.ds_amber to "\uD83D\uDECF короткий відпочинок ${Regulation.hm(r.minutes)} на межі доби — перевір розбитий 3+9")
                 }
+                if (r.minutes >= 1440) markers.add(colorOf(R.color.ds_blue))
             }
-
+            if (d.drivingMinutes > 540) markers.add(colorOf(R.color.ds_orange))
             val hasRed = issues.any { it.first == R.color.ds_red }
             val hasAmber = issues.any { it.first == R.color.ds_amber }
-            if (hasRed) viol++
-            else if (hasAmber) warn++
+            out.add(DayAnalysis(d.key, if (hasRed) 2 else if (hasAmber) 1 else 0, markers, issues, d))
+        }
+        return out to weekTens
+    }
 
-            val icon = when {
-                hasRed -> "✖"
-                hasAmber -> "⚠"
-                else -> "✓"
+    private fun analysisMonthName(m0: Int): String =
+        arrayOf(
+            "СІЧЕНЬ", "ЛЮТИЙ", "БЕРЕЗЕНЬ", "КВІТЕНЬ", "ТРАВЕНЬ", "ЧЕРВЕНЬ",
+            "ЛИПЕНЬ", "СЕРПЕНЬ", "ВЕРЕСЕНЬ", "ЖОВТЕНЬ", "ЛИСТОПАД", "ГРУДЕНЬ"
+        )[m0]
+
+    private fun setAnalysisFilter(mode: Int) {
+        filterMode = mode
+        updateFilterChips()
+        if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+    }
+
+    private fun updateFilterChips() {
+        val ids = listOf(R.id.dsFilterAll, R.id.dsFilterViol, R.id.dsFilterWarn, R.id.dsFilterOk)
+        for ((i, id) in ids.withIndex()) {
+            findViewById<Button>(id).alpha = if (filterMode == i) 1f else 0.45f
+        }
+    }
+
+    /** Вкладка «Аналіз»: графічний календар + лог вибраного дня, текст — лише висновок. */
+    private fun renderAnalysis() {
+        val dailies = CardStore.info?.dailyActivities
+        if (dailies.isNullOrEmpty()) {
+            analysisCalendar.visibility = android.view.View.GONE
+            analysisDayCard.visibility = android.view.View.GONE
+            dsMonthTitle.text = ""
+            analysisList.removeAllViews()
+            addRow(analysisList, "Немає даних картки для аналізу. Зчитай картку або імпортуй .ddd.")
+            return
+        }
+        val (infos, weekTens) = computeDayAnalysis(dailies)
+        if (analysisYear == 0) {
+            val last = infos.last().key
+            analysisYear = last / 10000
+            analysisMonth0 = (last / 100) % 100 - 1
+        }
+        if (selectedDayKey == 0) {
+            selectedDayKey = infos.last().key
+            analysisYear = selectedDayKey / 10000
+            analysisMonth0 = (selectedDayKey / 100) % 100 - 1
+        }
+        val monthPrefix = analysisYear * 10000 + (analysisMonth0 + 1) * 100
+        val colors = HashMap<Int, Int>()
+        val markers = HashMap<Int, List<Int>>()
+        val dim = HashSet<Int>()
+        for (info in infos) {
+            if (info.key / 100 != monthPrefix / 100) continue
+            val day = info.key % 100
+            colors[day] = when (info.severity) {
+                2 -> colorOf(R.color.ds_red)
+                1 -> colorOf(R.color.ds_amber)
+                else -> colorOf(R.color.ds_green)
             }
-            val iconColor = when {
-                hasRed -> R.color.ds_red
-                hasAmber -> R.color.ds_amber
-                else -> R.color.ds_green
-            }
-            addRow(analysisList, "$icon ${weeklyDate(d.key)} (${dowName(d.key)}) — їзда ${Regulation.hm(d.drivingMinutes)}" +
-                if (d.workMinutes > 0) " • робота ${Regulation.hm(d.workMinutes)}" else "",
-                iconColor, true, 15f)
-            for ((col, txt) in issues) {
-                addRow(analysisList, txt, col, false, 13f, indent = true)
-            }
+            markers[day] = info.markers
+            if (filterMode != 0 && info.severity != filterMode - 1) dim.add(day)
+        }
+        dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear"
+        analysisCalendar.visibility = android.view.View.VISIBLE
+        analysisCalendar.setData(
+            analysisYear, analysisMonth0, colors, markers,
+            if (selectedDayKey / 100 == monthPrefix / 100) selectedDayKey % 100 else 0,
+            dim
+        )
+        analysisCalendar.onDayClick = { day ->
+            selectedDayKey = monthPrefix + day
+            renderAnalysis()
         }
 
-        addHeader(analysisList, "ПІДСУМОК")
-        addRow(analysisList, "✖ Порушень: $viol      ⚠ Зауважень: $warn",
-            if (viol > 0) R.color.ds_red else if (warn > 0) R.color.ds_amber else R.color.ds_green, true, 15f)
-        addRow(analysisList, "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. " +
-            "Розбиті відпочинки й перерви через північ оцінюються приблизно.",
-            R.color.ds_text_dim, false, 11f)
+        renderDayCard(infos)
+        renderAnalysisSummary(infos, weekTens)
+    }
+
+    /** Картка вибраного дня: смуга активності, статистика, порушення, хронологічний лог. */
+    private fun renderDayCard(infos: List<DayAnalysis>) {
+        val info = infos.firstOrNull { it.key == selectedDayKey }
+        if (info == null) {
+            analysisDayCard.visibility = android.view.View.GONE
+            return
+        }
+        analysisDayCard.visibility = android.view.View.VISIBLE
+        val d = info.day
+        if (filterMode != 0 && info.severity != filterMode - 1) {
+            dsDayTitle.text = "День схований фільтром — натисни «Усі»"
+            dsDayTitle.setTextColor(colorOf(R.color.ds_text_dim))
+            dsDayStrip.timeline = null
+            dsDayLegendRow.removeAllViews()
+            dsDayStatsRow.removeAllViews()
+            dsDayIssues.removeAllViews()
+            dsDayEvents.removeAllViews()
+            return
+        }
+        dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
+            2 -> "✖ порушення"
+            1 -> "⚠ зауваження"
+            else -> "✓ чисто"
+        }
+        dsDayTitle.setTextColor(
+            colorOf(
+                when (info.severity) {
+                    2 -> R.color.ds_red
+                    1 -> R.color.ds_amber
+                    else -> R.color.ds_green
+                }
+            )
+        )
+        dsDayStrip.timeline = d.timeline
+
+        dsDayLegendRow.removeAllViews()
+        legendChip(dsDayLegendRow, R.color.ds_legend_drive, "водіння")
+        legendChip(dsDayLegendRow, R.color.ds_legend_work, "робота")
+        legendChip(dsDayLegendRow, R.color.ds_legend_avail, "готовність")
+        legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
+
+        dsDayStatsRow.removeAllViews()
+        statCell(dsDayStatsRow, "\uD83D\uDE9B", Regulation.hm(d.drivingMinutes), "їзда", R.color.ds_green)
+        statCell(dsDayStatsRow, "\uD83D\uDD27", Regulation.hm(d.workMinutes), "робота", R.color.ds_orange)
+        statCell(dsDayStatsRow, "\uD83D\uDCCB", Regulation.hm(d.availableMinutes), "готовність", R.color.ds_text_dim)
+        statCell(dsDayStatsRow, "\uD83D\uDECF", Regulation.hm(d.restMinutes), "відпочинок", R.color.ds_blue)
+
+        dsDayIssues.removeAllViews()
+        for ((col, txt) in info.issues) {
+            addRow(dsDayIssues, txt, col, false, 13f)
+        }
+        if (info.issues.isEmpty()) {
+            addRow(dsDayIssues, "Порушень нормативів не знайдено", R.color.ds_green, false, 13f)
+        }
+
+        dsDayEvents.removeAllViews()
+        for (e in dayEvents(d.timeline)) {
+            addRow(
+                dsDayEvents,
+                String.format("%02d:%02d\u2013%02d:%02d  %s", e.start / 60, e.start % 60, e.end / 60, e.end % 60, e.label),
+                e.colorRes, false, 13f
+            )
+        }
+    }
+
+    private fun legendChip(row: LinearLayout, colorRes: Int, label: String) {
+        val tv = TextView(this)
+        tv.text = "\u25A0 $label"
+        tv.setTextColor(colorOf(colorRes))
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+        tv.setPadding(0, 0, dp(10), 0)
+        row.addView(tv)
+    }
+
+    private fun statCell(row: LinearLayout, icon: String, value: String, label: String, colorRes: Int) {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val iconTv = TextView(this)
+        iconTv.text = icon
+        iconTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        col.addView(iconTv)
+        val valTv = TextView(this)
+        valTv.text = value
+        valTv.setTextColor(colorOf(colorRes))
+        valTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
+        valTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        valTv.fontFeatureSettings = "tnum"
+        col.addView(valTv)
+        val labTv = TextView(this)
+        labTv.text = label
+        labTv.setTextColor(colorOf(R.color.ds_text_dim))
+        labTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+        col.addView(labTv)
+        row.addView(col)
+    }
+
+    /** Хронологічний лог дня: послідовні інтервали одного режиму. */
+    private fun dayEvents(tl: IntArray): List<DayEvent> {
+        val out = ArrayList<DayEvent>()
+        var m = 0
+        while (m < 1440) {
+            val t = tl[m]
+            var end = m
+            while (end < 1440 && tl[end] == t) end++
+            val len = end - m
+            val minRun = if (t == 0) 240 else 15
+            if (t in 0..3 && len >= minRun) {
+                val (label, col) = when (t) {
+                    3 -> "\uD83D\uDE9B водіння" to R.color.ds_green
+                    2 -> "\uD83D\uDD27 робота" to R.color.ds_orange
+                    1 -> "\uD83D\uDCCB готовність" to R.color.ds_text_dim
+                    else -> "\uD83D\uDECF відпочинок" to R.color.ds_blue
+                }
+                out.add(DayEvent(m, end, "$label ${Regulation.hm(len)}", col))
+            }
+            m = end
+        }
+        return out
+    }
+
+    /** Текстовий висновок під графікою: підсумок порушень + тижневі суми їзди. */
+    private fun renderAnalysisSummary(infos: List<DayAnalysis>, weekTens: Map<Int, Int>) {
+        analysisList.removeAllViews()
+        val viol = infos.count { it.severity == 2 }
+        val warn = infos.count { it.severity == 1 }
+        addRow(
+            analysisList,
+            when {
+                viol > 0 -> "✖ Днів з порушеннями: $viol • з зауваженнями: $warn"
+                warn > 0 -> "⚠ Порушень немає • зауважень: $warn"
+                else -> "✓ Усі дні відповідають нормативам"
+            },
+            when {
+                viol > 0 -> R.color.ds_red
+                warn > 0 -> R.color.ds_amber
+                else -> R.color.ds_green
+            },
+            true, 15f
+        )
+
+        val weekDriving = HashMap<Int, Int>()
+        for (info in infos) {
+            val wk = mondayKeyOf(info.day.key)
+            weekDriving[wk] = (weekDriving[wk] ?: 0) + info.day.drivingMinutes
+        }
+        for (wk in weekDriving.keys.sorted()) {
+            val dr = weekDriving[wk] ?: 0
+            val tn = weekTens[wk] ?: 0
+            val over = dr > Regulation.WEEKLY
+            addRow(
+                analysisList,
+                "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • десяток $tn/2",
+                if (over) R.color.ds_red else R.color.ds_text_dim, false, 13f
+            )
+        }
+        addRow(
+            analysisList,
+            "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. Оцінка приблизна — звіряй з видруком.",
+            R.color.ds_text_dim, false, 11f
+        )
     }
 
     /**

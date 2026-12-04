@@ -1040,7 +1040,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="12dp">
 
             <Button
                 android:id="@+id/dsBackFromAnalysisButton"
@@ -1048,20 +1048,159 @@
                 android:layout_height="wrap_content"
                 android:text="&#9664; До головного екрана" />
 
-            <TextView
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/dsMonthPrev"
+                    android:layout_width="52dp"
+                    android:layout_height="wrap_content"
+                    android:text="&#9664;" />
+
+                <TextView
+                    android:id="@+id/dsMonthTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/ds_text"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/dsMonthNext"
+                    android:layout_width="52dp"
+                    android:layout_height="wrap_content"
+                    android:text="&#9654;" />
+            </LinearLayout>
+
+            <com.mistral.tacho.ui.CalendarGridView
+                android:id="@+id/analysisCalendar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/dsFilterAll"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="Усі" />
+
+                <Button
+                    android:id="@+id/dsFilterViol"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="✖" />
+
+                <Button
+                    android:id="@+id/dsFilterWarn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="⚠" />
+
+                <Button
+                    android:id="@+id/dsFilterOk"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="✓" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/analysisDayCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="&#128202; АНАЛІЗ ПОРУШЕНЬ НОРМАТИВІВ"
-                android:textColor="@color/ds_text"
-                android:textSize="16sp"
+                android:background="@color/ds_card"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    android:id="@+id/dsDayTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/ds_text"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <com.mistral.tacho.ActivityStripView
+                    android:id="@+id/dsDayStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="26dp"
+                    android:layout_marginTop="8dp" />
+
+                <LinearLayout
+                    android:id="@+id/dsDayLegendRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal" />
+
+                <LinearLayout
+                    android:id="@+id/dsDayStatsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal" />
+
+                <LinearLayout
+                    android:id="@+id/dsDayIssues"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="ЛОГ ДНЯ"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/dsDayEvents"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="ВИСНОВОК"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <LinearLayout
                 android:id="@+id/analysisList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
