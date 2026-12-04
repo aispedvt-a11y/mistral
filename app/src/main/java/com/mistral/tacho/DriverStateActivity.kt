@@ -98,6 +98,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
+    private lateinit var restEndText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -216,6 +217,7 @@ class DriverStateActivity : AppCompatActivity() {
         glDailyLeftText = findViewById(R.id.glDailyLeftText)
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
         glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
+        restEndText = findViewById(R.id.dsRestEndText)
         findViewById<Button>(R.id.dsDetailsButton).setOnClickListener { showDetails(true) }
         findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
 
@@ -422,7 +424,14 @@ class DriverStateActivity : AppCompatActivity() {
                     link,
                     device,
                     log = { msg -> runOnUiThread { logLine(msg) } },
-                    progress = { msg -> runOnUiThread { readProgressText.text = CardDownload.progressLabel(msg) } }
+                    progress = { msg -> runOnUiThread {
+                        readProgressText.text = CardDownload.progressLabel(msg)
+                        CardDownload.progressBytes(msg)?.let { bytes ->
+                            readProgress.isIndeterminate = false
+                            readProgress.progress =
+                                (bytes * 100 / CardDownload.ESTIMATED_TOTAL_BYTES).toInt().coerceIn(0, 100)
+                        }
+                    } }
                 )
                 readProgress.isIndeterminate = false
                 readProgress.progress = readProgress.max
@@ -600,6 +609,33 @@ class DriverStateActivity : AppCompatActivity() {
             barTwoWeek.max = Regulation.TWO_WEEK
             barTwoWeek.value = 0
             barTwoWeek.fillColor = colorOf(R.color.ds_track)
+        }
+
+        // --- Відпочинок: коли можна починати наступну зміну (9:00 / 11:00 / 45:00) ---
+        if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
+            val elapsed = st.pauseElapsedMin ?: 0
+            fun clockIn(minFromNow: Int): String {
+                val c = java.util.Calendar.getInstance()
+                c.add(java.util.Calendar.MINUTE, minFromNow)
+                return java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(c.time)
+            }
+            fun milestone(limit: Int): String {
+                val left = limit - elapsed
+                return if (left <= 0) "\u2713" + Regulation.hm(limit)
+                else "о " + clockIn(left)
+            }
+            restEndText.visibility = android.view.View.VISIBLE
+            val first = if (elapsed >= REDUCED_REST_MIN)
+                "\u2713 9:00 відпочинку виконано \u2014 зміну можна починати"
+            else
+                "Наступна зміна можлива " + milestone(REDUCED_REST_MIN) + " (буде 9:00 відпочинку)"
+            restEndText.text = "\uD83D\uDECF " + first + "\n" +
+                "11:00 повний " + milestone(FULL_REST_MIN) + "  \u2022  45:00 тижневий " + milestone(2700)
+            restEndText.setTextColor(
+                colorOf(if (elapsed >= REDUCED_REST_MIN) R.color.ds_green else R.color.ds_text)
+            )
+        } else {
+            restEndText.visibility = android.view.View.GONE
         }
 
         // --- Великі клітинки залишку на головному екрані ---
@@ -961,7 +997,7 @@ class DriverStateActivity : AppCompatActivity() {
             if (cont > Regulation.CONTINUOUS_LIMIT) {
                 alerts.add(A("ПОРУШЕННЯ, ст. 7: 4:30 безперервного водіння перевищено на " +
                     hm(cont - Regulation.CONTINUOUS_LIMIT) + " — негайна зупинка на перерву 45 хв", true))
-            } else if (cont >= Regulation.CONTINUOUS_LIMIT - 15) {
+            } else if (st.mode == Regulation.Mode.DRIVING && cont >= Regulation.CONTINUOUS_LIMIT - 15) {
                 alerts.add(A("До кінця 4:30 водіння лишилось " + hm(Regulation.CONTINUOUS_LIMIT - cont) +
                     " — плануй зупинку на перерву 45 хв", false))
             }

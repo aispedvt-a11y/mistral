@@ -107,13 +107,24 @@ object CardDownload {
         return transfer
     }
 
+    /** Орієнтовний обсяг повної картки водія — для відсотків прогресу. */
+    const val ESTIMATED_TOTAL_BYTES = 67_500L
+
     private val progressRegex = Regex("(\\d+) блоків, (\\d+) Б")
 
-    /** Компактний підпис прогресу для маленького поля: «Блок 120 • 15,4 КБ». */
+    /** Кількість байтів із повідомлення прогресу («Отримано 120 блоків, 15400 Б…») або null. */
+    fun progressBytes(msg: String): Long? {
+        val m = progressRegex.find(msg) ?: return null
+        return m.groupValues[2].toLongOrNull()
+    }
+
+    /** Компактний підпис прогресу для маленького поля: «Блок 120 • 15,4 КБ • 23%». */
     fun progressLabel(msg: String): String {
         val m = progressRegex.find(msg) ?: return msg
         val blocks = m.groupValues[1]
-        val kb = m.groupValues[2].toLong() / 1024.0
-        return String.format("Блок %s • %.1f КБ", blocks, kb)
+        val bytes = m.groupValues[2].toLong()
+        val kb = bytes / 1024.0
+        val pct = (bytes * 100 / ESTIMATED_TOTAL_BYTES).toInt().coerceIn(0, 100)
+        return String.format("Блок %s • %.1f КБ • %d%%", blocks, kb, pct)
     }
 }

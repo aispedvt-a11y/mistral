@@ -425,7 +425,10 @@ class MainActivity : AppCompatActivity() {
         if (m != null) {
             val blocks = m.groupValues[1].toInt()
             val bytes = m.groupValues[2].toLong()
-            progressText.text = String.format("Блок %d • %.1f КБ", blocks, bytes / 1024.0)
+            val pct = (bytes * 100 / CardDownload.ESTIMATED_TOTAL_BYTES).toInt().coerceIn(0, 100)
+            progressText.text = String.format("Блок %d • %.1f КБ • %d%%", blocks, bytes / 1024.0, pct)
+            readProgress.isIndeterminate = false
+            readProgress.progress = pct
         } else if (msg.startsWith("Крок") || msg.contains("запит")) {
             progressText.text = msg
         }
