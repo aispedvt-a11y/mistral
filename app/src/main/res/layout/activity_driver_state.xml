@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ds_bg"
-    android:fillViewport="true"
     android:keepScreenOn="true">
 
+    <!-- ============================================================
+         ГОЛОВНИЙ ЕКРАН «ЗА КЕРМОМ»: усе видно без скролу, великим шрифтом.
+         ============================================================ -->
     <LinearLayout
+        android:id="@+id/glanceArea"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="12dp">
 
         <!-- Шапка -->
         <LinearLayout
@@ -129,15 +132,16 @@
             android:visibility="gone"
             android:textColor="@color/ds_text" />
 
-        <!-- HERO: режим + великий відлік + максимум водіння -->
+        <!-- HERO: режим + великий відлік -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bg_card"
-            android:gravity="center_horizontal"
+            android:gravity="center"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:padding="12dp">
 
             <TextView
                 android:id="@+id/dsStatusText"
@@ -153,11 +157,10 @@
                 android:id="@+id/heroCountdownText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:fontFeatureSettings="tnum"
                 android:text="—"
                 android:textColor="@color/ds_text"
-                android:textSize="60sp"
+                android:textSize="84sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -167,61 +170,214 @@
                 android:text=""
                 android:textColor="@color/ds_text_dim"
                 android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- Ключові рядки: зміна до котрої години + робочий час -->
+        <TextView
+            android:id="@+id/dsShiftUntilText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:fontFeatureSettings="tnum"
+            android:text=""
+            android:textColor="@color/ds_text"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/dsDutyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFeatureSettings="tnum"
+            android:text=""
+            android:textColor="@color/ds_text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Десятки і дев'ятки -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="horizontal"
+            android:padding="10dp">
 
             <TextView
-                android:id="@+id/dsShiftUntilText"
-                android:layout_width="wrap_content"
+                android:id="@+id/dsExtendedDaysLeftText"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_weight="1"
                 android:fontFeatureSettings="tnum"
+                android:gravity="center"
                 android:text=""
                 android:textColor="@color/ds_text"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/dsShiftUntilHintText"
-                android:layout_width="match_parent"
+                android:id="@+id/dsReducedRestsLeftText"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="center"
-                android:lineSpacingExtra="3dp"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/dsDutyText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_weight="1"
                 android:fontFeatureSettings="tnum"
+                android:gravity="center"
                 android:text=""
                 android:textColor="@color/ds_text"
-                android:textSize="14sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+        </LinearLayout>
 
-            <TextView
-                android:id="@+id/dsDutyHintText"
+        <!-- Залишки лімітів: 3 великі клітинки -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="horizontal"
+            android:padding="10dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ДЕНЬ"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/glDailyLeftText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ТИЖДЕНЬ"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/glWeeklyLeftText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="2 ТИЖНІ"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/glTwoWeekLeftText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Десятки і дев'ятки -->
+
+        <Button
+            android:id="@+id/dsDetailsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Деталі і лог ▾" />
+    </LinearLayout>
+
+    <!-- ============================================================
+         ДЕТАЛІ: пояснення, кільця, перерва, картка, діагностика, лог.
+         ============================================================ -->
+    <ScrollView
+        android:id="@+id/detailsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ds_bg"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <Button
+                android:id="@+id/dsBackToGlanceButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="center"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp" />
+                android:text="◀ До головного екрана" />
 
             <TextView
                 android:id="@+id/heroHintText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center"
+                android:layout_marginTop="8dp"
                 android:lineSpacingExtra="3dp"
                 android:text=""
                 android:textColor="@color/ds_text_dim"
                 android:textSize="13sp" />
-        </LinearLayout>
+
+            <TextView
+                android:id="@+id/dsShiftUntilHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="3dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/dsDutyHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp" />
 
         <!-- ЛІМІТИ ЗАРАЗ: 3 кільця + 90:00 + лічильники -->
         <LinearLayout
@@ -280,33 +436,6 @@
                 android:layout_height="14dp"
                 android:layout_marginTop="6dp" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/dsExtendedDaysLeftText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFeatureSettings="tnum"
-                    android:text=""
-                    android:textColor="@color/ds_text"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/dsReducedRestsLeftText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFeatureSettings="tnum"
-                    android:gravity="end"
-                    android:text=""
-                    android:textColor="@color/ds_text"
-                    android:textSize="13sp" />
-            </LinearLayout>
 
             <TextView
                 android:id="@+id/dsCountersHintText"
@@ -768,5 +897,6 @@
         <Space
             android:layout_width="match_parent"
             android:layout_height="24dp" />
-    </LinearLayout>
-</ScrollView>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

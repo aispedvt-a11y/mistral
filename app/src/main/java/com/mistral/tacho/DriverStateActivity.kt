@@ -93,6 +93,11 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var dutyHintText: TextView
     private lateinit var alertText: TextView
     private lateinit var dayScheduleText: TextView
+    private lateinit var glanceArea: android.view.View
+    private lateinit var detailsScroll: android.view.View
+    private lateinit var glDailyLeftText: TextView
+    private lateinit var glWeeklyLeftText: TextView
+    private lateinit var glTwoWeekLeftText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -206,6 +211,13 @@ class DriverStateActivity : AppCompatActivity() {
         readCardButton = findViewById(R.id.dsReadCardButton)
         readProgress = findViewById(R.id.dsReadProgress)
         readProgressText = findViewById(R.id.dsReadProgressText)
+        glanceArea = findViewById(R.id.glanceArea)
+        detailsScroll = findViewById(R.id.detailsScroll)
+        glDailyLeftText = findViewById(R.id.glDailyLeftText)
+        glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
+        glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
+        findViewById<Button>(R.id.dsDetailsButton).setOnClickListener { showDetails(true) }
+        findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -351,6 +363,12 @@ class DriverStateActivity : AppCompatActivity() {
                 refreshInProgress.set(false)
             }
         }
+    }
+
+    /** Головний екран «за кермом» без скролу; деталі — окремим шаром. */
+    private fun showDetails(show: Boolean) {
+        glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        detailsScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     /**
@@ -584,6 +602,24 @@ class DriverStateActivity : AppCompatActivity() {
             barTwoWeek.fillColor = colorOf(R.color.ds_track)
         }
 
+        // --- Великі клітинки залишку на головному екрані ---
+        fun leftCell(v: TextView, left: Int?, limit: Int) {
+            if (left == null) {
+                v.text = "—"
+                v.setTextColor(colorOf(R.color.ds_text_dim))
+            } else {
+                v.text = Regulation.hm(left) + "/" + Regulation.hm(limit)
+                v.setTextColor(colorOf(when {
+                    left <= 0 -> R.color.ds_red
+                    left <= 60 -> R.color.ds_orange
+                    else -> R.color.ds_green
+                }))
+            }
+        }
+        leftCell(glDailyLeftText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin)
+        leftCell(glWeeklyLeftText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY)
+        leftCell(glTwoWeekLeftText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK)
+
         // --- ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ ---
         val driveLeftCandidates = listOfNotNull(st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin)
         val shiftLeftMin = driveLeftCandidates.minOrNull()
@@ -591,7 +627,7 @@ class DriverStateActivity : AppCompatActivity() {
             val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             val endCal = java.util.Calendar.getInstance()
             endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
-            shiftUntilText.text = "Максимум водіння — до " + fmt.format(endCal.time)
+            shiftUntilText.text = "Зміна до " + fmt.format(endCal.time)
             shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
             val brk = st.continuousLeftMin
             shiftUntilHintText.text = when {
@@ -636,7 +672,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
-            reducedRestsLeftText.text = "Відпочинки 9:00: використано ${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"
+            reducedRestsLeftText.text = "Дев\u2019ятки: ${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"
             reducedRestsLeftText.setTextColor(colorOf(if (rrLeft == 0) R.color.ds_red else R.color.ds_text))
         } else {
             reducedRestsLeftText.text = "Відпочинки 9:00: —"
@@ -644,7 +680,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val extLeft = stats?.extendedDaysUsed?.let { (EXTENDED_DAYS_MAX - it).coerceAtLeast(0) }
         if (extLeft != null) {
-            extendedDaysLeftText.text = "Дні 10:00: використано ${EXTENDED_DAYS_MAX - extLeft}/${EXTENDED_DAYS_MAX}"
+            extendedDaysLeftText.text = "Десятки: ${EXTENDED_DAYS_MAX - extLeft}/${EXTENDED_DAYS_MAX}"
             extendedDaysLeftText.setTextColor(colorOf(if (extLeft == 0) R.color.ds_amber else R.color.ds_text))
         } else {
             extendedDaysLeftText.text = "Дні 10:00: —"
