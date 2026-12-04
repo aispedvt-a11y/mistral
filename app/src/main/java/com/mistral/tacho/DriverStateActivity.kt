@@ -390,6 +390,10 @@ class DriverStateActivity : AppCompatActivity() {
     private fun checkForUpdate() {
         lifecycleScope.launch {
             val latest = AppUpdater.latestETag() ?: return@launch
+            if (AppUpdater.knownETag(this@DriverStateActivity) == null) {
+                AppUpdater.saveKnownETag(this@DriverStateActivity, latest)
+                return@launch
+            }
             if (AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
                 updateButton.visibility = android.view.View.VISIBLE
             }
@@ -840,32 +844,47 @@ class DriverStateActivity : AppCompatActivity() {
                 return fmt.format(c.time)
             }
             shiftUntilText.visibility = android.view.View.VISIBLE
+            val nowCal0 = java.util.Calendar.getInstance()
+            val nowMin = nowCal0.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal0.get(java.util.Calendar.MINUTE)
+            val dutyEndMin = stats?.shiftStartMinOfDay?.plus(DUTY_LIMIT_MIN)
             if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
-                val nowCal = java.util.Calendar.getInstance()
-                val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
-                val dutyEndMin = stats?.shiftStartMinOfDay?.plus(DUTY_LIMIT_MIN)
                 when {
+                    shiftLeftMin <= 0 && dutyEndMin != null -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Водіння вичерпано • зміна до " + clockOf(dutyEndMin) +
+                            " (лишилось " + Regulation.hm((dutyEndMin - nowMin).coerceAtLeast(0)) + ")"
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_red))
+                    }
                     shiftLeftMin <= 0 -> {
                         shiftUntilText.text = "\uD83D\uDE9B Водіння на сьогодні вичерпано — чекай нову зміну після відпочинку"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_red))
                     }
-                    dutyEndMin != null && nowMin + shiftLeftMin <= dutyEndMin -> {
-                        shiftUntilText.text = "\uD83D\uDE9B Встигнеш сьогодні: водіння лишилось " + Regulation.hm(shiftLeftMin) +
-                            ", межа зміни " + clockOf(dutyEndMin)
+                    dutyEndMin == null -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Водіння в запасі: " + Regulation.hm(shiftLeftMin) +
+                        " • межа зміни невідома"
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_text_dim))
+                    }
+                    nowMin >= dutyEndMin -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Зміна закінчилась о " + clockOf(dutyEndMin) + " — чекай нову зміну"
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_red))
+                    }
+                    nowMin + shiftLeftMin <= dutyEndMin -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Зміна відкрита до " + clockOf(dutyEndMin) + " • лишилось " +
+                            Regulation.hm(dutyEndMin - nowMin) + " — встигнеш"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_green))
                     }
-                    dutyEndMin != null -> {
-                        shiftUntilText.text = "\uD83D\uDE9B Не встигнеш у цю зміну: водіння " + Regulation.hm(shiftLeftMin) +
-                            ", межа зміни " + clockOf(dutyEndMin) + " — чекай нову зміну"
+                    else -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Зміна до " + clockOf(dutyEndMin) + " • лишилось " +
+                            Regulation.hm(dutyEndMin - nowMin) + " — водіння не встигнеш"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_orange))
                     }
-                    else -> {
-                        shiftUntilText.text = "\uD83D\uDE9B Водіння лишилось " + Regulation.hm(shiftLeftMin)
-                        shiftUntilText.setTextColor(colorOf(R.color.ds_text))
-                    }
                 }
+            } else if (dutyEndMin != null) {
+                val remShift = (dutyEndMin - nowMin).coerceAtLeast(0)
+                shiftUntilText.text = "\uD83D\uDE9B Зміна до " + clockOf(dutyEndMin) + " • зміни лишилось " +
+                    Regulation.hm(remShift)
+                shiftUntilText.setTextColor(colorOf(if (remShift <= 30) R.color.ds_red else R.color.ds_text))
             } else {
-                shiftUntilText.text = "\uD83D\uDE9B Зміна до " + fmt.format(endCal.time)
+                shiftUntilText.text = "\uD83D\uDE9B Водіння в запасі: " + Regulation.hm(shiftLeftMin)
                 shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
             }
             val brk = st.continuousLeftMin

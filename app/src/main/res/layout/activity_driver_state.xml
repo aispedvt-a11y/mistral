@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:padding="8dp">
 
         <!-- Шапка -->
         <LinearLayout
@@ -134,8 +134,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_alert_red"
-            android:padding="12dp"
-            android:textSize="13sp"
+            android:padding="8dp"
+            android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone"
             android:textColor="@color/ds_text" />
@@ -144,11 +144,11 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:background="@drawable/bg_card"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="8dp">
 
             <TextView
                 android:id="@+id/dsStatusText"
@@ -157,7 +157,7 @@
                 android:letterSpacing="0.12"
                 android:text="ОЧІКУВАННЯ"
                 android:textColor="@color/ds_text_dim"
-                android:textSize="24sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -167,7 +167,7 @@
                 android:fontFeatureSettings="tnum"
                 android:text="—"
                 android:textColor="@color/ds_text"
-                android:textSize="56sp"
+                android:textSize="44sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -176,19 +176,19 @@
                 android:layout_height="wrap_content"
                 android:text=""
                 android:textColor="@color/ds_text_dim"
-                android:textSize="14sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/dsRestEndText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:text=""
             android:textColor="@color/ds_text"
-            android:textSize="20sp"
+            android:textSize="15sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -198,33 +198,36 @@
             android:id="@+id/dsShiftUntilText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="6dp"
             android:fontFeatureSettings="tnum"
+            android:maxLines="2"
             android:text=""
             android:textColor="@color/ds_text"
-            android:textSize="24sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/dsDutyText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:fontFeatureSettings="tnum"
+            android:maxLines="2"
             android:text=""
             android:textColor="@color/ds_text"
-            android:textSize="16sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/dsWorkText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:fontFeatureSettings="tnum"
+            android:maxLines="2"
             android:text=""
             android:textColor="@color/ds_text_dim"
-            android:textSize="15sp"
+            android:textSize="13sp"
             android:visibility="gone" />
 
         <!-- Десятки і дев'ятки: іконки, щоб зчитувалось з погляду -->
@@ -256,7 +259,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="&#128734;"
-                    android:textSize="20sp" />
+                    android:textSize="15sp" />
 
                 <TextView
                     android:id="@+id/dsExtendedDaysLeftText"
@@ -265,7 +268,7 @@
                     android:fontFeatureSettings="tnum"
                     android:text=""
                     android:textColor="@color/ds_text"
-                    android:textSize="20sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -287,7 +290,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="&#128719;"
-                    android:textSize="20sp" />
+                    android:textSize="15sp" />
 
                 <TextView
                     android:id="@+id/dsReducedRestsLeftText"
@@ -296,7 +299,7 @@
                     android:fontFeatureSettings="tnum"
                     android:text=""
                     android:textColor="@color/ds_text"
-                    android:textSize="20sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -339,7 +342,7 @@
                     android:fontFeatureSettings="tnum"
                     android:text="—"
                     android:textColor="@color/ds_text"
-                    android:textSize="26sp"
+                    android:textSize="21sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -373,7 +376,7 @@
                     android:fontFeatureSettings="tnum"
                     android:text="—"
                     android:textColor="@color/ds_text"
-                    android:textSize="26sp"
+                    android:textSize="21sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -407,7 +410,7 @@
                     android:fontFeatureSettings="tnum"
                     android:text="—"
                     android:textColor="@color/ds_text"
-                    android:textSize="26sp"
+                    android:textSize="21sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -422,19 +425,27 @@
 
         <!-- Десятки і дев'ятки -->
 
-        <Button
-            android:id="@+id/dsDetailsButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Деталі і лог ▾" />
-
-        <Button
-            android:id="@+id/dsWeeklyButton"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="&#128197; Тижні і борги" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/dsDetailsButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Деталі ▾" />
+
+            <Button
+                android:id="@+id/dsWeeklyButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="&#128197; Тижні і борги" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- ============================================================
