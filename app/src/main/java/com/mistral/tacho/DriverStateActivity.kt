@@ -99,6 +99,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
     private lateinit var restEndText: TextView
+    private lateinit var workText: TextView
     private lateinit var glDailySubText: TextView
     private lateinit var glWeeklySubText: TextView
     private lateinit var glTwoWeekSubText: TextView
@@ -221,6 +222,7 @@ class DriverStateActivity : AppCompatActivity() {
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
         glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
         restEndText = findViewById(R.id.dsRestEndText)
+        workText = findViewById(R.id.dsWorkText)
         glDailySubText = findViewById(R.id.glDailySubText)
         glWeeklySubText = findViewById(R.id.glWeeklySubText)
         glTwoWeekSubText = findViewById(R.id.glTwoWeekSubText)
@@ -679,10 +681,42 @@ class DriverStateActivity : AppCompatActivity() {
             val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             val endCal = java.util.Calendar.getInstance()
             endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
-            shiftUntilText.visibility = if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST)
-                android.view.View.GONE else android.view.View.VISIBLE
-            shiftUntilText.text = "\uD83D\uDE9B Зміна до " + fmt.format(endCal.time)
-            shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
+            fun clockOf(minOfDay: Int): String {
+                val c = java.util.Calendar.getInstance()
+                c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                c.set(java.util.Calendar.MINUTE, 0)
+                c.add(java.util.Calendar.MINUTE, minOfDay)
+                return fmt.format(c.time)
+            }
+            shiftUntilText.visibility = android.view.View.VISIBLE
+            if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
+                val nowCal = java.util.Calendar.getInstance()
+                val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+                val dutyEndMin = stats?.shiftStartMinOfDay?.plus(DUTY_LIMIT_MIN)
+                when {
+                    shiftLeftMin <= 0 -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Водіння на сьогодні вичерпано — чекай нову зміну після відпочинку"
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_red))
+                    }
+                    dutyEndMin != null && nowMin + shiftLeftMin <= dutyEndMin -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Встигнеш сьогодні: водіння лишилось " + Regulation.hm(shiftLeftMin) +
+                            ", межа зміни " + clockOf(dutyEndMin)
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_green))
+                    }
+                    dutyEndMin != null -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Не встигнеш у цю зміну: водіння " + Regulation.hm(shiftLeftMin) +
+                            ", межа зміни " + clockOf(dutyEndMin) + " — чекай нову зміну"
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_orange))
+                    }
+                    else -> {
+                        shiftUntilText.text = "\uD83D\uDE9B Водіння лишилось " + Regulation.hm(shiftLeftMin)
+                        shiftUntilText.setTextColor(colorOf(R.color.ds_text))
+                    }
+                }
+            } else {
+                shiftUntilText.text = "\uD83D\uDE9B Зміна до " + fmt.format(endCal.time)
+                shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
+            }
             val brk = st.continuousLeftMin
             shiftUntilHintText.text = when {
                 brk != null && brk in 1 until shiftLeftMin -> {
@@ -730,6 +764,37 @@ class DriverStateActivity : AppCompatActivity() {
         if (restMilestones != null) {
             shiftUntilHintText.text = listOf(shiftUntilHintText.text.toString(), restMilestones)
                 .filter { it.isNotBlank() }.joinToString("\n")
+        }
+
+        // --- Норма 2002/15/EC: пауза 30 хв після 6:00 роботи (молотки + їзда) ---
+        val workMin = CardStore.info?.dailyActivities?.takeIf { it.isNotEmpty() }?.let { workSinceBreak(it) }
+        if (workMin != null) {
+            workText.visibility = android.view.View.VISIBLE
+            val livePause = st.pauseElapsedMin
+            when {
+                st.mode == Regulation.Mode.PAUSE && livePause != null && livePause >= 30 -> {
+                    workText.text = "\uD83D\uDD28 ✓ пауза 30 хв виконана — лічильник роботи скинуто"
+                    workText.setTextColor(colorOf(R.color.ds_green))
+                }
+                workMin >= 360 -> {
+                    workText.text = "\uD83D\uDD28 6:00 роботи (молотки+їзда) без паузи — потрібна пауза 30 хв"
+                    workText.setTextColor(colorOf(R.color.ds_red))
+                }
+                workMin >= 300 -> {
+                    val brkCal = java.util.Calendar.getInstance()
+                    brkCal.add(java.util.Calendar.MINUTE, 360 - workMin)
+                    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                    workText.text = "\uD83D\uDD28 Робота і їзда: " + Regulation.hm(workMin) + " з 6:00 — пауза 30 хв о " +
+                        fmt.format(brkCal.time)
+                    workText.setTextColor(colorOf(R.color.ds_amber))
+                }
+                else -> {
+                    workText.text = "\uD83D\uDD28 Робота і їзда: " + Regulation.hm(workMin) + " з 6:00"
+                    workText.setTextColor(colorOf(R.color.ds_text_dim))
+                }
+            }
+        } else {
+            workText.visibility = android.view.View.GONE
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
@@ -890,6 +955,26 @@ class DriverStateActivity : AppCompatActivity() {
         val c = java.util.Calendar.getInstance()
         return c.get(java.util.Calendar.YEAR) * 10000 +
             (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    /**
+     * Норма 2002/15/EC: пауза 30 хв після 6:00 робочого часу (робота + їзда).
+     * Рахуємо хвилини роботи з таймлайну картки за сьогодні — з останньої паузи >= 30 хв.
+     */
+    private fun workSinceBreak(dailies: List<CardParser.DailyActivity>): Int? {
+        val today = CardAnalytics.localDays(dailies).firstOrNull { it.key == todayKey() } ?: return null
+        val nowCal = java.util.Calendar.getInstance()
+        val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+        val tl = today.timeline
+        var work = 0
+        var pause = 0
+        for (m in 0..minOf(nowMin, 1439)) {
+            when (tl[m]) {
+                2, 3 -> { work++; pause = 0 }
+                0, 1 -> { pause++; if (pause >= 30) work = 0 }
+            }
+        }
+        return work
     }
 
     /**
