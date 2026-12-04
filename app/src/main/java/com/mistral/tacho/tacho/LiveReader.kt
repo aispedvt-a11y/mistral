@@ -46,6 +46,34 @@ class LiveReader(private val link: TachographLink) {
     }
 
     /**
+     * М'який гейт перед зчитуванням картки: повертає false, тільки якщо транспорт точно рухається.
+     * Таймаут або неповна відповідь F902 зчитування не блокують.
+     */
+    suspend fun gateCardRead(onProgress: (String) -> Unit = {}): Boolean {
+        val response = link.sendUds(Uds.readDid(Uds.Dids.TACHOGRAPH_VEHICLE_SPEED))
+        if (response == null) {
+            onProgress("Попередження: швидкість не підтверджено (F902 без відповіді) — зчитування картки продовжено")
+            return true
+        }
+        val speed = Uds.classifySpeed(response)
+        if (!speed.valid) {
+            onProgress("Попередження: швидкість не підтверджено — зчитування картки продовжено")
+            return true
+        }
+        if (!speed.stationary) {
+            onProgress(
+                String.format(
+                    "Транспорт рухається (%.1f км/год) — зчитування картки не почато",
+                    Uds.speedKmh(speed.payload)
+                )
+            )
+            return false
+        }
+        onProgress("Нерухомість підтверджено (0 км/год) — починаю зчитування картки")
+        return true
+    }
+
+    /**
      * Розбудження UDS-сесії перед зчитуванням картки: сесія тахографа
      * самозакривається через кілька секунд бездіяльності (таймер S3),
      * тому без свіжого TesterPresent запити мовчать (таймаут).

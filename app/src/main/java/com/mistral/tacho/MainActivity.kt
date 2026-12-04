@@ -382,6 +382,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
+                if (!LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }) {
+                    statusText.text = "Транспорт рухається — зчитування відкладено"
+                    return@launch
+                }
+
                 appendLog("Закриття LIVE-каналу…")
                 link.closeFlowControl()
 
@@ -396,12 +401,18 @@ class MainActivity : AppCompatActivity() {
                 // Раніше він жив на Dispatchers.Main і разом із перемальовкою логу
                 // затримував ACK за P2-таймер тахографа.
                 val transfer = withContext(Dispatchers.Default) {
-                    CardReader(link).downloadDriverCard { msg ->
-                        runOnUiThread {
-                            appendLog(msg)
-                            updateTransferProgress(msg)
+                    CardReader(link).downloadDriverCard(
+                        onProgress = { msg ->
+                            runOnUiThread {
+                                appendLog(msg)
+                                updateTransferProgress(msg)
+                            }
+                        },
+                        onFile = { cumulative, fileNo ->
+                            CardStore.save(applicationContext, cumulative)
+                            runOnUiThread { appendLog("Сирі дані збережено (файл $fileNo, ${cumulative.size} Б)") }
                         }
-                    }
+                    )
                 }
                 cardPayload = transfer.payload
                 // Єдине середовище картки: сирі байти .ddd зберігаємо на диску одразу,

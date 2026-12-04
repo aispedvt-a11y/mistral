@@ -43,19 +43,25 @@ class CardReader(private val link: TachographLink) {
 
     data class CardTransfer(val payload: ByteArray, val submessages: Int, val tlvObjects: Int)
 
-    suspend fun downloadDriverCard(onProgress: (String) -> Unit = {}): CardTransfer {
+    suspend fun downloadDriverCard(
+        onProgress: (String) -> Unit = {},
+        onFile: (cumulativePayload: ByteArray, fileNo: Int) -> Unit = { _, _ -> }
+    ): CardTransfer {
         // Під час активної передачі TREP 06 кредити поповнюємо СИНХРОННО після кожного ACK:
         // фоновий writeCredit (до 2 с на завантаженому лінку) затримував ACK за P2-таймер (5 с),
         // і тахограф закривав передачу (обрив на блоці 00 ED, ~59 КБ).
         link.synchronousCreditTopUp = true
         try {
-            return downloadDriverCardInner(onProgress)
+            return downloadDriverCardInner(onProgress, onFile)
         } finally {
             link.synchronousCreditTopUp = false
         }
     }
 
-    private suspend fun downloadDriverCardInner(onProgress: (String) -> Unit): CardTransfer {
+    private suspend fun downloadDriverCardInner(
+        onProgress: (String) -> Unit,
+        onFile: (cumulativePayload: ByteArray, fileNo: Int) -> Unit
+    ): CardTransfer {
         onProgress("Крок 1/6: StartCommunication…")
         val start = requirePositive("StartCommunication", link.sendSimple(Ddp.START_COMMUNICATION, 0x81), 0x81)
         val startParams = start.data
@@ -126,24 +132,40 @@ class CardReader(private val link: TachographLink) {
         }
 
         onProgress("Крок 4/6: передача даних картки (слот 1)…")
-        val transfer = receiveCardTransfer(onProgress)
+        val transfer = receiveCardTransfer(onProgress, onFile)
 
         onProgress("Крок 5/6: завершення передачі…")
-        requirePositive("TransferExit", link.sendSimple(Ddp.TRANSFER_EXIT, 0x37), 0x37)
+        try {
+            requirePositive("TransferExit", link.sendSimple(Ddp.TRANSFER_EXIT, 0x37), 0x37)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onProgress("Попередження: TransferExit не підтверджено (${e.message}) — дані вже збережено")
+        }
 
         onProgress("Крок 6/6: закриття каналу…")
-        requirePositive("StopCommunication", link.sendSimple(Ddp.STOP_COMMUNICATION, 0x82), 0x82)
+        try {
+            requirePositive("StopCommunication", link.sendSimple(Ddp.STOP_COMMUNICATION, 0x82), 0x82)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onProgress("Попередження: StopCommunication не підтверджено (${e.message}) — дані вже збережено")
+        }
 
         // Толерантно: DTCO 4.1 віддає 5-байтний TLV ([FID][type][LEN]), частина прошивок —
         // 4-байтний ([FID][LEN]). Дані валідні, якщо хоча б один формат читається чисто.
         val tlv = Ddp.validateTlvLenient(transfer.payload)
         if (!tlv.valid) {
-            throw IllegalStateException("TLV-валідація даних картки не пройшла: ${tlv.reason}")
+            onProgress("Попередження: TLV-валідація не пройшла (${tlv.reason}) — сирі дані збережено, експорт доступний")
+            return CardTransfer(transfer.payload, transfer.submessages, -1)
         }
         return CardTransfer(transfer.payload, transfer.submessages, tlv.count)
     }
 
-    private suspend fun receiveCardTransfer(onProgress: (String) -> Unit): Ddp.CardAssembler.PushResult.Complete {
+    private suspend fun receiveCardTransfer(
+        onProgress: (String) -> Unit,
+        onFile: (cumulativePayload: ByteArray, fileNo: Int) -> Unit
+    ): Ddp.CardAssembler.PushResult.Complete {
         // Картка складається з ДЕКІЛЬКОХ файлів (підтверджено старими робочими реалізаціями):
         // кожен запит 36 06 <слот> передає один файл (ланцюг підкадрів 76 06), після завершення
         // ланцюга надсилаємо 36 06 знову — і так до NRC 0x12 («файлів більше немає»).
@@ -163,70 +185,77 @@ class CardReader(private val link: TachographLink) {
             } else {
                 onProgress("Запит наступного файлу картки (файл $fileNo)…")
             }
-            link.sendApp(Ddp.CARD_SLOT_1)
-            while (true) {
-                val message = if (firstPacket) {
-                    val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
-                        ?: throw IllegalStateException("Передача картки: FIRST_PACKET_TIMEOUT (файл $fileNo)")
-                    firstPacket = false
-                    m
-                } else {
-                    val m = link.awaitMessage(SUBMESSAGE_IDLE_TIMEOUT_MS)
-                    if (m == null) {
-                        // VU замовк посеред передачі (DDP_027): повторюємо останній ACK,
-                        // щоб він дошлав втрачений підкадр або продовжив передачу.
-                        val ack = lastAck
-                        if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
-                            ackTransmissions++
-                            onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
-                            link.topUpCreditsNow()
-                            link.sendApp(ack)
-                            continue
-                        }
-                        throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с, файл $fileNo, блоків " + assembler.submessagesSoFar() + ")")
-                    }
-                    m
-                }
-                when (val result = assembler.push(message)) {
-                    is Ddp.CardAssembler.PushResult.Ignored -> {}
-                    is Ddp.CardAssembler.PushResult.Pending -> {}
-                    is Ddp.CardAssembler.PushResult.Error -> {
-                        if (result.reason.contains("NRC 0x12")) {
-                            if (allChunks.isEmpty()) {
-                                throw IllegalStateException("Передача картки: NRC 0x12 — тахограф повідомив, що даних картки немає (перевірте, що картка вставлена у слот 1)")
+            try {
+                link.sendApp(Ddp.CARD_SLOT_1)
+                while (true) {
+                    val message = if (firstPacket) {
+                        val m = link.awaitMessage(FIRST_PACKET_TIMEOUT_MS)
+                            ?: throw IllegalStateException("Передача картки: FIRST_PACKET_TIMEOUT (файл $fileNo)")
+                        firstPacket = false
+                        m
+                    } else {
+                        val m = link.awaitMessage(SUBMESSAGE_IDLE_TIMEOUT_MS)
+                        if (m == null) {
+                            // VU замовк посеред передачі (DDP_027): повторюємо останній ACK,
+                            // щоб він дошлав втрачений підкадр або продовжив передачу.
+                            val ack = lastAck
+                            if (ack != null && ackTransmissions < MAX_TRANSMISSIONS) {
+                                ackTransmissions++
+                                onProgress("Тахограф замовк — повтор останнього ACK $ackTransmissions/$MAX_TRANSMISSIONS (DDP_027)…")
+                                link.topUpCreditsNow()
+                                link.sendApp(ack)
+                                continue
                             }
-                            noMoreFiles = true
-                            onProgress("Файлів більше немає (NRC 0x12) — передачу завершено")
-                            break@outer
+                            throw IllegalStateException("Передача картки: TIMEOUT (немає підкадрів " + SUBMESSAGE_IDLE_TIMEOUT_MS / 1000 + " с, файл $fileNo, блоків " + assembler.submessagesSoFar() + ")")
                         }
-                        throw IllegalStateException("Передача картки: ${result.reason}")
+                        m
                     }
-                    is Ddp.CardAssembler.PushResult.Continue -> {
-                        if (result.submessages != lastProgress && result.submessages % 20 == 0) {
-                            onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
-                            lastProgress = result.submessages
+                    when (val result = assembler.push(message)) {
+                        is Ddp.CardAssembler.PushResult.Ignored -> {}
+                        is Ddp.CardAssembler.PushResult.Pending -> {}
+                        is Ddp.CardAssembler.PushResult.Error -> {
+                            if (result.reason.contains("NRC 0x12")) {
+                                if (allChunks.isEmpty()) {
+                                    throw IllegalStateException("Передача картки: NRC 0x12 — тахограф повідомив, що даних картки немає (перевірте, що картка вставлена у слот 1)")
+                                }
+                                noMoreFiles = true
+                                onProgress("Файлів більше немає (NRC 0x12) — передачу завершено")
+                                break@outer
+                            }
+                            throw IllegalStateException("Передача картки: ${result.reason}")
                         }
-                        lastAck = result.nextAck
-                        ackTransmissions = 1
-                        // Порядок еталонного tachoextract: кредити — ПЕРЕД ACK.
-                        link.topUpCreditsNow()
-                        link.sendApp(result.nextAck)
+                        is Ddp.CardAssembler.PushResult.Continue -> {
+                            if (result.submessages != lastProgress && result.submessages % 20 == 0) {
+                                onProgress("Отримано ${result.submessages} блоків, ${result.total} Б…")
+                                lastProgress = result.submessages
+                            }
+                            lastAck = result.nextAck
+                            ackTransmissions = 1
+                            // Порядок еталонного tachoextract: кредити — ПЕРЕД ACK.
+                            link.topUpCreditsNow()
+                            link.sendApp(result.nextAck)
+                        }
+                        is Ddp.CardAssembler.PushResult.Complete -> {
+                            allChunks.add(result.payload)
+                            totalSubmessages += result.submessages
+                            onProgress("Файл $fileNo зчитано: ${result.payload.size} Б, блоків ${result.submessages}")
+                            onFile(merge(allChunks), fileNo)
+                            break
+                        }
                     }
-                    is Ddp.CardAssembler.PushResult.Complete -> {
-                        allChunks.add(result.payload)
-                        totalSubmessages += result.submessages
-                        onProgress("Файл $fileNo зчитано: ${result.payload.size} Б, блоків ${result.submessages}")
-                        break
-                    }
+            }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (allChunks.isEmpty()) {
+                    throw IllegalStateException("Передача картки: ${e.message}")
                 }
+                onProgress("Попередження: файл $fileNo не дочитано (${e.message}) — зберігаю зібране (${allChunks.size} ${pluralFiles(allChunks.size)})")
+                noMoreFiles = true
+                break@outer
             }
         }
-        val merged = ByteArray(allChunks.sumOf { it.size })
-        var off = 0
-        for (c in allChunks) {
-            System.arraycopy(c, 0, merged, off, c.size)
-            off += c.size
-        }
+        val merged = merge(allChunks)
         onProgress("Всього зчитано $totalSubmessages блоків, ${merged.size} Б")
         return Ddp.CardAssembler.PushResult.Complete(totalSubmessages, merged.size, merged)
     }
@@ -268,4 +297,16 @@ class CardReader(private val link: TachographLink) {
         if (!result.positive) throw IllegalStateException("$label: неочікувана відповідь")
         return result
     }
+
+    private fun merge(chunks: List<ByteArray>): ByteArray {
+        val out = ByteArray(chunks.sumOf { it.size })
+        var off = 0
+        for (c in chunks) {
+            System.arraycopy(c, 0, out, off, c.size)
+            off += c.size
+        }
+        return out
+    }
+
+    private fun pluralFiles(n: Int): String = if (n == 1) "файлу" else "файлів"
 }
