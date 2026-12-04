@@ -772,6 +772,7 @@ class DriverStateActivity : AppCompatActivity() {
             t.append("✗ даних немає\n")
             t.append("Варіанти: «Імпорт .ddd з файлу» без тахографа, або «Зчитати картку» на головному екрані (карта в слоті, авто нерухоме, автентифікація).")
         }
+        t.append("\nЗбірка: ").append(com.mistral.tacho.BuildConfig.BUILD_TIME)
         tasksStatusText.text = t.toString()
     }
 
