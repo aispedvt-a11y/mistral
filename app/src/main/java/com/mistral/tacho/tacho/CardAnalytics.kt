@@ -51,6 +51,15 @@ object CardAnalytics {
         val restMinutes: Int
     )
 
+    /** Відпочинок між днями або всередині доби: тривалість rest і rest+«невідомо». */
+    data class RestEntry(
+        val key: Int,
+        val minutes: Int,
+        val restLikeMinutes: Int,
+        /** Відпочинок завершився: після нього є реальна активність у даних. */
+        val finished: Boolean
+    )
+
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
 
     private fun formatKey(key: Int): String =
@@ -177,44 +186,18 @@ object CardAnalytics {
      * Аналітика з прив'язкою до періоду даних картки (а не до «сьогодні»):
      * імпортований старий файл показує статистику свого тижня, а не нулі.
      */
-    fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
+    /**
+     * Усі відпочинки (між днями через північ і всередині доби) для тижневої звітності:
+     * тижневі відпочинки, дев'ятки, десятки та перевірка компенсацій.
+     */
+    fun restEntries(dailies: List<CardParser.DailyActivity>): List<RestEntry> {
         val locals = localDays(dailies)
-        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
-        return analyze(dailies, calendarOf(locals.last().key))
-    }
+        val rests = ArrayList<RestEntry>()
+        if (locals.isEmpty()) return rests
 
-    fun analyze(dailies: List<CardParser.DailyActivity>, now: Calendar): Stats {
-        val locals = localDays(dailies)
-        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
-        val nowWeek = weekId(now)
-        val prevWeekCal = (now.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
-        val prevWeek = weekId(prevWeekCal)
-
-        var weekDriving = 0
-        var prevWeekDriving = 0
-        var extendedDays = 0
-
-        // Відпочинки між сусідніми локальними днями (безперервний rest через північ).
-        // restLikeMinutes рахує rest + «невідомо» (картка не вставлена) — лише для
-        // виявлення тижневого відпочинку; дев'ятки рахуються тільки за справжнім rest.
-        data class Rest(
-            val key: Int,
-            val minutes: Int,
-            val restLikeMinutes: Int,
-            /** Відпочинок завершився: після нього є реальна активність у даних. */
-            val finished: Boolean
-        )
-        val rests = ArrayList<Rest>()
 
         for (i in locals.indices) {
             val d = locals[i]
-            val wid = weekId(calendarOf(d.key))
-            if (wid == nowWeek) {
-                weekDriving += d.drivingMinutes
-                if (d.drivingMinutes > 540) extendedDays++
-            } else if (wid == prevWeek) {
-                prevWeekDriving += d.drivingMinutes
-            }
             if (i > 0) {
                 val prev = locals[i - 1]
                 val diffDays =
@@ -225,11 +208,11 @@ object CardAnalytics {
                     val r = tr + ld
                     if (r > 0) {
                         val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
-                        rests.add(Rest(d.key, r, rl, hasActivityAfter(d.timeline, ld)))
+                        rests.add(RestEntry(d.key, r, rl, hasActivityAfter(d.timeline, ld)))
                     } else {
                         val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
                         if (rl >= 720) {
-                            rests.add(Rest(d.key, 0, rl, hasActivityAfter(d.timeline, leadingRestLike(d.timeline))))
+                            rests.add(RestEntry(d.key, 0, rl, hasActivityAfter(d.timeline, leadingRestLike(d.timeline))))
                         }
                     }
                 }
@@ -247,13 +230,44 @@ object CardAnalytics {
                     if (start < 0) start = m
                 } else {
                     if (start > 0 && m - start >= 540) {
-                        rests.add(Rest(d.key, m - start, m - start, true))
+                        rests.add(RestEntry(d.key, m - start, m - start, true))
                     }
                     start = -1
                 }
             }
         }
         rests.sortBy { it.key }
+        return rests
+    }
+
+    fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
+        val locals = localDays(dailies)
+        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
+        return analyze(dailies, calendarOf(locals.last().key))
+    }
+
+    fun analyze(dailies: List<CardParser.DailyActivity>, now: Calendar): Stats {
+        val locals = localDays(dailies)
+        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
+        val nowWeek = weekId(now)
+        val prevWeekCal = (now.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
+        val prevWeek = weekId(prevWeekCal)
+
+        var weekDriving = 0
+        var prevWeekDriving = 0
+        var extendedDays = 0
+
+        val rests = restEntries(dailies)
+
+        for (d in locals) {
+            val wid = weekId(calendarOf(d.key))
+            if (wid == nowWeek) {
+                weekDriving += d.drivingMinutes
+                if (d.drivingMinutes > 540) extendedDays++
+            } else if (wid == prevWeek) {
+                prevWeekDriving += d.drivingMinutes
+            }
+        }
 
         // Скорочені відпочинки: тільки після останнього тижневого відпочинку (>=45 год).
         // Тижневий відпочинок: сумарний rest/невідомо >= 24 год між змінами.
