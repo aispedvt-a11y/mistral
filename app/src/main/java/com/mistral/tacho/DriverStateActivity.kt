@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,7 +99,9 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var glanceArea: android.view.View
     private lateinit var detailsScroll: android.view.View
     private lateinit var weeklyScroll: android.view.View
-    private lateinit var weeklyText: TextView
+    private lateinit var weeklyList: LinearLayout
+    private lateinit var analysisScroll: android.view.View
+    private lateinit var analysisList: LinearLayout
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
@@ -226,7 +229,9 @@ class DriverStateActivity : AppCompatActivity() {
         glanceArea = findViewById(R.id.glanceArea)
         detailsScroll = findViewById(R.id.detailsScroll)
         weeklyScroll = findViewById(R.id.weeklyScroll)
-        weeklyText = findViewById(R.id.weeklyText)
+        weeklyList = findViewById(R.id.weeklyList)
+        analysisScroll = findViewById(R.id.analysisScroll)
+        analysisList = findViewById(R.id.analysisList)
         glDailyLeftText = findViewById(R.id.glDailyLeftText)
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
         glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
@@ -239,6 +244,8 @@ class DriverStateActivity : AppCompatActivity() {
         findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
         findViewById<Button>(R.id.dsWeeklyButton).setOnClickListener { showWeekly(true) }
         findViewById<Button>(R.id.dsBackFromWeeklyButton).setOnClickListener { showWeekly(false) }
+        findViewById<Button>(R.id.dsAnalysisButton).setOnClickListener { showAnalysis(true) }
+        findViewById<Button>(R.id.dsBackFromAnalysisButton).setOnClickListener { showAnalysis(false) }
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -432,18 +439,57 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
     }
 
-    /** Окрема вкладка «Тижні і борги»: тижневі відпочинки, дев'ятки, десятки, компенсації. */
+    /** Окрема вкладка «Тижні»: цикл, тижневі відпочинки, дев'ятки, десятки, борги. */
     private fun showWeekly(show: Boolean) {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
         detailsScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderWeekly()
+    }
+
+    /** Вкладка «Аналіз»: перевірка всіх даних картки проти нормативів. */
+    private fun showAnalysis(show: Boolean) {
+        glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        detailsScroll.visibility = android.view.View.GONE
+        weeklyScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) renderAnalysis()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun addRow(
+        container: LinearLayout,
+        text: String,
+        colorRes: Int = R.color.ds_text,
+        bold: Boolean = false,
+        sizeSp: Float = 14f,
+        indent: Boolean = false
+    ) {
+        val tv = TextView(this)
+        tv.text = text
+        tv.setTextColor(colorOf(colorRes))
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        if (bold) tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tv.setLineSpacing(0f, 1.15f)
+        tv.setPadding(dp(if (indent) 14 else 0), dp(2), 0, dp(2))
+        container.addView(tv)
+    }
+
+    private fun addHeader(container: LinearLayout, text: String) {
+        val tv = TextView(this)
+        tv.text = text
+        tv.setTextColor(colorOf(R.color.ds_text_dim))
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tv.setPadding(0, dp(10), 0, dp(2))
+        container.addView(tv)
     }
 
     private fun weeklyDate(key: Int): String =
         String.format("%02d.%02d", key / 100 % 100, key % 100)
 
-    /** Кінець третього тижня після тижня, до якого належить дата key (неділя, 24:00). */
     private fun weeklyDeadlineKey(key: Int): Int {
         val c = java.util.Calendar.getInstance()
         c.clear()
@@ -456,80 +502,255 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun renderWeekly() {
+        weeklyList.removeAllViews()
         val dailies = CardStore.info?.dailyActivities
         if (dailies.isNullOrEmpty()) {
-            weeklyText.text = "Немає даних картки.\n\nЗчитай картку (або імпортуй .ddd) — тут з'являться тижневі відпочинки, дев'ятки, десятки і борги з строками віддачі."
+            addRow(weeklyList, "Немає даних картки.\n\nЗчитай картку (або імпортуй .ddd) — тут з'являться тижневі відпочинки, дев'ятки, десятки і борги.")
             return
         }
         val entries = CardAnalytics.restEntries(dailies)
         val locals = CardAnalytics.localDays(dailies)
-        val sb = StringBuilder()
-        sb.append("📅 ТИЖНІ: ВІДПОЧИНКИ І БОРГИ\n\n")
-
         val weeklies = entries.filter { it.finished && it.restLikeMinutes >= 1440 }
-        var openDebtMin = 0
-        var earliestDeadline: Int? = null
+        val lastWeeklyKey = weeklies.lastOrNull()?.key ?: 0
+        val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
+        val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
 
-        if (weeklies.isEmpty()) {
-            sb.append("Тижневих відпочинків у даних картки не знайдено (потрібно ≥ 24:00 підряд).\n\n")
-        }
-        for (w in weeklies.takeLast(4)) {
-            if (w.restLikeMinutes >= 2700) {
-                sb.append("✓ Тижневий відпочинок до ").append(weeklyDate(w.key))
-                    .append(" — ").append(Regulation.hm(w.restLikeMinutes)).append(" (повний ≥45:00).\n")
-            } else {
+        var openDebt = 0
+        var earliestDl: Int? = null
+        for (w in weeklies) {
+            if (w.restLikeMinutes < 2700) {
                 val debt = 2700 - w.restLikeMinutes
-                val repaid = entries.any { later -> later.key > w.key && later.restLikeMinutes >= 2700 + debt }
-                val dl = weeklyDeadlineKey(w.key)
-                sb.append("⚠ Тижневий відпочинок до ").append(weeklyDate(w.key))
-                    .append(" — ").append(Regulation.hm(w.restLikeMinutes)).append(" (скорочений).\n")
-                    .append("   Борг ").append(Regulation.hm(debt)).append(" відпочинку (ст. 8.6), віддати до ")
-                    .append(weeklyDate(dl)).append(" — ")
-                    .append(if (repaid) "ймовірно віддано (знайдено подовжений відпочинок)." else "звір з видруком тахографа.")
-                    .append("\n")
+                val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
                 if (!repaid) {
-                    openDebtMin += debt
-                    earliestDeadline = minOf(earliestDeadline ?: dl, dl)
+                    openDebt += debt
+                    val dl = weeklyDeadlineKey(w.key)
+                    earliestDl = minOf(earliestDl ?: dl, dl)
                 }
             }
         }
 
-        val lastWeeklyKey = weeklies.lastOrNull()?.key ?: 0
-        val cycleNines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
-        sb.append("\n🛏 ДЕВ'ЯТКИ (відпочинок 9:00–10:59) у поточному циклі")
-            .append(if (lastWeeklyKey > 0) " (після тижневого " + weeklyDate(lastWeeklyKey) + ")" else "")
-            .append(":\n")
-        if (cycleNines.isEmpty()) {
-            sb.append("• поки не використано жодної.\n")
+        addHeader(weeklyList, "СТАН ЦИКЛУ (від останнього тижневого)")
+        addRow(weeklyList, "🛏 Дев'ятки ${nines.size}/3      🛞 Десятки ${tens.size}/2", R.color.ds_text, true, 17f)
+        if (openDebt > 0) {
+            addRow(weeklyList, "⏰ Борг ≈ ${Regulation.hm(openDebt)} відпочинку" +
+                (earliestDl?.let { " • строк ${weeklyDate(it)}" } ?: ""), R.color.ds_amber, true, 14f)
         } else {
-            for (r in cycleNines) {
-                sb.append("• ").append(weeklyDate(r.key)).append(" — ").append(Regulation.hm(r.minutes))
-                    .append(" (боргу немає, ст. 8.2).\n")
-            }
-            sb.append("Використано ").append(cycleNines.size).append("/3 між тижневими відпочинками")
-                .append(if (cycleNines.size >= 3) " — далі лише повні 11:00!" else ".").append("\n")
+            addRow(weeklyList, "✓ Боргів відпочинку немає", R.color.ds_green, true, 14f)
         }
 
-        val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
-        sb.append("\n🛞 ДЕСЯТКИ (їзда 10:00, ст. 6.2):\n")
+        addHeader(weeklyList, "ТИЖНЕВІ ВІДПОЧИНКИ (найсвіжіші зверху)")
+        if (weeklies.isEmpty()) {
+            addRow(weeklyList, "• не знайдено — потрібно ≥ 24:00 підряд", R.color.ds_text_dim)
+        }
+        for (w in weeklies.takeLast(6).asReversed()) {
+            if (w.restLikeMinutes >= 2700) {
+                addRow(weeklyList, "✓ ${weeklyDate(w.key)} — повний ${Regulation.hm(w.restLikeMinutes)}",
+                    R.color.ds_green, true, 15f)
+            } else {
+                val debt = 2700 - w.restLikeMinutes
+                val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
+                val dl = weeklyDeadlineKey(w.key)
+                addRow(weeklyList, "⚠ ${weeklyDate(w.key)} — скорочений ${Regulation.hm(w.restLikeMinutes)}",
+                    R.color.ds_amber, true, 15f)
+                addRow(weeklyList, "Борг ${Regulation.hm(debt)} • віддати до ${weeklyDate(dl)} • " +
+                    if (repaid) "ймовірно віддано" else "звір з видруком",
+                    R.color.ds_text, false, 13f, indent = true)
+            }
+        }
+
+        addHeader(weeklyList, "ДЕВ'ЯТКИ ЦИКЛУ — відпочинок 9:00–10:59")
+        if (nines.isEmpty()) {
+            addRow(weeklyList, "• поки не використано", R.color.ds_text_dim)
+        }
+        for (r in nines.asReversed()) {
+            addRow(weeklyList, "• ${weeklyDate(r.key)} — ${Regulation.hm(r.minutes)}", R.color.ds_text, false, 14f)
+        }
+        if (nines.size >= 3) {
+            addRow(weeklyList, "⚠ Ліміт 3 вичерпано — до тижневого лише повні 11:00!", R.color.ds_red, true, 13f)
+        }
+
+        addHeader(weeklyList, "ДЕСЯТКИ ЦИКЛУ — їзда 10:00 (без компенсацій)")
         if (tens.isEmpty()) {
-            sb.append("• у поточному циклі не використано (дозволено 2 на тиждень, компенсації не потребують).\n")
-        } else {
-            for (d in tens) {
-                sb.append("• ").append(weeklyDate(d.key)).append(" — їзда ").append(Regulation.hm(d.drivingMinutes)).append("\n")
-            }
-            sb.append("Дні з їздою 10:00 боргів не створюють. Зміна понад 13:00 (ст. 12.2) теж без окремого боргу — відпочинок після неї зараховується як завжди.\n")
+            addRow(weeklyList, "• поки не використано", R.color.ds_text_dim)
+        }
+        for (d in tens.asReversed()) {
+            addRow(weeklyList, "• ${weeklyDate(d.key)} — їзда ${Regulation.hm(d.drivingMinutes)}", R.color.ds_text, false, 14f)
+        }
+        addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
+            R.color.ds_text_dim, false, 11f)
+    }
+
+    private fun dowName(key: Int): String {
+        val c = java.util.Calendar.getInstance()
+        c.clear()
+        c.set(key / 10000, (key / 100) % 100 - 1, key % 100)
+        return when (c.get(java.util.Calendar.DAY_OF_WEEK)) {
+            java.util.Calendar.MONDAY -> "пн"
+            java.util.Calendar.TUESDAY -> "вт"
+            java.util.Calendar.WEDNESDAY -> "ср"
+            java.util.Calendar.THURSDAY -> "чт"
+            java.util.Calendar.FRIDAY -> "пт"
+            java.util.Calendar.SATURDAY -> "сб"
+            else -> "нд"
+        }
+    }
+
+    /** Перевірки одного дня за таймлайном. Повертає пари (колір, текст). */
+    private fun analyzeDayIssues(d: CardAnalytics.LocalDay, tensThisWeek: Int): List<Pair<Int, String>> {
+        val out = ArrayList<Pair<Int, String>>()
+        val tl = d.timeline
+
+        if (d.drivingMinutes > 600) {
+            out.add(R.color.ds_red to "їзда ${Regulation.hm(d.drivingMinutes)} — понад 10:00 (ст. 6.2)")
+        } else if (d.drivingMinutes > 540) {
+            out.add(R.color.ds_amber to "їзда ${Regulation.hm(d.drivingMinutes)} — десятка (дозволено 2/тиждень" +
+                (if (tensThisWeek > 2) " — ЛІМІТ ПЕРЕВИЩЕНО" else "") + ")")
         }
 
-        if (openDebtMin > 0) {
-            sb.append("\n⏰ Орієнтовний борг (звір з видруком): ").append(Regulation.hm(openDebtMin))
-            earliestDeadline?.let { sb.append(", найближчий строк віддачі — ").append(weeklyDate(it)) }
-            sb.append(".\n")
-        } else if (weeklies.isNotEmpty() || tens.isNotEmpty()) {
-            sb.append("\n✓ Відкритих боргів не знайдено.\n")
+        var driveAcc = 0
+        var restAcc = 0
+        var flagged = false
+        var m = 0
+        while (m < 1440) {
+            when (tl[m]) {
+                3 -> driveAcc++
+                0 -> {
+                    var r = 0
+                    while (m + r < 1440 && tl[m + r] == 0) r++
+                    if (r >= 15) restAcc += r
+                    if (restAcc >= 45) { driveAcc = 0; restAcc = 0 }
+                    m += r
+                    continue
+                }
+            }
+            if (driveAcc > 270 && !flagged) {
+                out.add(R.color.ds_red to "понад 4:30 водіння без перерви 45 хв (ст. 7)")
+                flagged = true
+            }
+            m++
         }
-        sb.append("\nКомпенсації оцінюються автоматично за таймлайном картки — звіряй із видруком тахографа.")
-        weeklyText.text = sb.toString()
+
+        var first = -1
+        var last = -1
+        for (i in 0 until 1440) {
+            if (tl[i] in 1..3) {
+                if (first < 0) first = i
+                last = i
+            }
+        }
+        if (first >= 0) {
+            val duty = last + 1 - first
+            if (duty > 900) {
+                out.add(R.color.ds_red to "зміна ${Regulation.hm(duty)} — понад 15:00")
+            } else if (duty > 780) {
+                out.add(R.color.ds_amber to "зміна ${Regulation.hm(duty)} — понад 13:00 (ст. 12.2)")
+            }
+            var work = 0
+            var pause = 0
+            var workFlagged = false
+            for (i in 0 until 1440) {
+                when (tl[i]) {
+                    2, 3 -> { work++; pause = 0 }
+                    0, 1 -> { pause++; if (pause >= 30) work = 0 }
+                }
+                if (work > 360 && !workFlagged) {
+                    out.add(R.color.ds_amber to "понад 6:00 роботи без паузи 30 хв (2002/15/EC)")
+                    workFlagged = true
+                }
+            }
+        }
+        return out
+    }
+
+    private fun renderAnalysis() {
+        analysisList.removeAllViews()
+        val dailies = CardStore.info?.dailyActivities
+        if (dailies.isNullOrEmpty()) {
+            addRow(analysisList, "Немає даних картки для аналізу. Зчитай картку або імпортуй .ddd.")
+            return
+        }
+        val locals = CardAnalytics.localDays(dailies)
+        val entries = CardAnalytics.restEntries(dailies)
+        val restByEnd = HashMap<Int, MutableList<CardAnalytics.RestEntry>>()
+        for (r in entries) {
+            if (r.minutes > 0) restByEnd.getOrPut(r.key) { ArrayList() }.add(r)
+        }
+
+        addRow(analysisList, "Період даних: ${weeklyDate(locals.first().key)} — ${weeklyDate(locals.last().key)} " +
+            "(${locals.size} дн.)", R.color.ds_text_dim, false, 12f)
+
+        // тижневі суми їзди + кількість десяток
+        fun mondayKey(key: Int): Int {
+            val c = java.util.Calendar.getInstance()
+            c.clear()
+            c.set(key / 10000, (key / 100) % 100 - 1, key % 100)
+            val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+            val toMonday = if (dow == java.util.Calendar.SUNDAY) -6 else java.util.Calendar.MONDAY - dow
+            c.add(java.util.Calendar.DAY_OF_MONTH, toMonday)
+            return c.get(java.util.Calendar.YEAR) * 10000 +
+                (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
+        }
+        val weekDriving = HashMap<Int, Int>()
+        val weekTens = HashMap<Int, Int>()
+        for (d in locals) {
+            val wk = mondayKey(d.key)
+            weekDriving[wk] = (weekDriving[wk] ?: 0) + d.drivingMinutes
+            if (d.drivingMinutes > 540) weekTens[wk] = (weekTens[wk] ?: 0) + 1
+        }
+
+        var viol = 0
+        var warn = 0
+        var lastWeekKey = -1
+        for (d in locals.asReversed()) {
+            val wk = mondayKey(d.key)
+            if (wk != lastWeekKey) {
+                lastWeekKey = wk
+                val dr = weekDriving[wk] ?: 0
+                val tn = weekTens[wk] ?: 0
+                val over = dr > Regulation.WEEKLY
+                addRow(analysisList, "ТИЖДЕНЬ ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • десяток $tn/2",
+                    if (over) R.color.ds_red else R.color.ds_text_dim, true, 12f)
+                if (over) viol++
+            }
+            val issues = analyzeDayIssues(d, weekTens[wk] ?: 0).toMutableList()
+
+            for (r in restByEnd[d.key].orEmpty()) {
+                when {
+                    r.minutes in 540..659 -> issues.add(R.color.ds_amber to "скорочений відпочинок ${Regulation.hm(r.minutes)} (дев'ятка)")
+                    r.minutes < 660 && r.minutes >= 180 -> issues.add(R.color.ds_red to "відпочинок ${Regulation.hm(r.minutes)} — менше 9:00 (ст. 8.2)")
+                    r.minutes < 180 -> issues.add(R.color.ds_amber to "короткий відпочинок ${Regulation.hm(r.minutes)} на межі діб — перевір розбитий 3+9")
+                }
+            }
+
+            val hasRed = issues.any { it.first == R.color.ds_red }
+            val hasAmber = issues.any { it.first == R.color.ds_amber }
+            if (hasRed) viol++
+            else if (hasAmber) warn++
+
+            val icon = when {
+                hasRed -> "✖"
+                hasAmber -> "⚠"
+                else -> "✓"
+            }
+            val iconColor = when {
+                hasRed -> R.color.ds_red
+                hasAmber -> R.color.ds_amber
+                else -> R.color.ds_green
+            }
+            addRow(analysisList, "$icon ${weeklyDate(d.key)} (${dowName(d.key)}) — їзда ${Regulation.hm(d.drivingMinutes)}" +
+                if (d.workMinutes > 0) " • робота ${Regulation.hm(d.workMinutes)}" else "",
+                iconColor, true, 15f)
+            for ((col, txt) in issues) {
+                addRow(analysisList, txt, col, false, 13f, indent = true)
+            }
+        }
+
+        addHeader(analysisList, "ПІДСУМОК")
+        addRow(analysisList, "✖ Порушень: $viol      ⚠ Зауважень: $warn",
+            if (viol > 0) R.color.ds_red else if (warn > 0) R.color.ds_amber else R.color.ds_green, true, 15f)
+        addRow(analysisList, "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. " +
+            "Розбиті відпочинки й перерви через північ оцінюються приблизно.",
+            R.color.ds_text_dim, false, 11f)
     }
 
     /**

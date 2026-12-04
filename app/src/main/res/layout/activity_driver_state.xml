@@ -385,7 +385,15 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="&#128197; Тижні і борги" />
+                android:text="&#128197; Тижні" />
+
+            <Button
+                android:id="@+id/dsAnalysisButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="&#128202; Аналіз" />
         </LinearLayout>
     </LinearLayout>
 
@@ -1012,15 +1020,49 @@
                 android:layout_height="wrap_content"
                 android:text="◀ До головного екрана" />
 
-            <TextView
-                android:id="@+id/weeklyText"
+            <LinearLayout
+                android:id="@+id/weeklyList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:fontFeatureSettings="tnum"
-                android:lineSpacingExtra="4dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+    <ScrollView
+        android:id="@+id/analysisScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ds_bg"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <Button
+                android:id="@+id/dsBackFromAnalysisButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="&#9664; До головного екрана" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="&#128202; АНАЛІЗ ПОРУШЕНЬ НОРМАТИВІВ"
                 android:textColor="@color/ds_text"
-                android:textSize="14sp" />
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/analysisList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
 </FrameLayout>
