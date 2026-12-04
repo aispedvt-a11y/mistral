@@ -69,6 +69,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var dutyText: TextView
     private lateinit var dutyHintText: TextView
     private lateinit var alertText: TextView
+    private lateinit var dayScheduleText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -177,6 +178,7 @@ class DriverStateActivity : AppCompatActivity() {
         dutyText = findViewById(R.id.dsDutyText)
         dutyHintText = findViewById(R.id.dsDutyHintText)
         alertText = findViewById(R.id.dsAlertText)
+        dayScheduleText = findViewById(R.id.dsDayScheduleText)
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -591,6 +593,7 @@ class DriverStateActivity : AppCompatActivity() {
             dayLabel.text = ""
             strip.timeline = null
             strip.invalidate()
+            dayScheduleText.text = ""
             daysList.text = "Записів активності в картці не знайдено"
             renderDecisionPanel()
             return
@@ -608,6 +611,7 @@ class DriverStateActivity : AppCompatActivity() {
         dayLabel.text = "Хронологія " + CardAnalytics.formatDayKey(daily.key)
         strip.timeline = daily.timeline
         strip.invalidate()
+        dayScheduleText.text = buildDaySchedule(daily)
         daysList.text = buildDaysList(info)
         renderDecisionPanel()
     }
@@ -845,6 +849,34 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun mark(ok: Boolean, label: String): String = if (ok) "✓$label" else "✗$label"
+
+    /** Детальний розклад дня по сегментах (за зразком таблички активностей). */
+    private fun buildDaySchedule(day: CardAnalytics.LocalDay): String {
+        val names = arrayOf("ВІДПОЧИНОК", "ГОТОВНІСТЬ", "РОБОТА", "ВОДІННЯ")
+        fun clock(min: Int): String = String.format("%02d:%02d", min / 60, min % 60)
+        val sb = StringBuilder("РОЗКЛАД ДНЯ (місцевий час)\n")
+        var start = 0
+        var lines = 0
+        for (m in 1..1440) {
+            val changed = m == 1440 || day.timeline[m] != day.timeline[start]
+            if (!changed) continue
+            val code = day.timeline[start]
+            val dur = m - start
+            if (dur >= 5) {
+                val name = if (code in 0..3) names[code] else "НЕМАЄ ДАНИХ"
+                sb.append(clock(start)).append("–").append(clock(m))
+                    .append("  ").append(name)
+                    .append(" (").append(hm(dur)).append(")\n")
+                lines++
+                if (lines >= 30) {
+                    sb.append("…").append("\n")
+                    break
+                }
+            }
+            start = m
+        }
+        return if (lines == 0) "Розклад: немає сегментів активності" else sb.toString().trimEnd()
+    }
 
     /** Видимий список останніх 7 днів: дата, водіння, відпочинок, пробіг. */
     private fun buildDaysList(info: CardParser.CardInfo): String {

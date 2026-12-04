@@ -496,6 +496,18 @@
                     android:textSize="10sp" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/dsDayScheduleText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingExtra="2dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp" />
+
             <!-- Легенда -->
             <LinearLayout
                 android:layout_width="match_parent"
