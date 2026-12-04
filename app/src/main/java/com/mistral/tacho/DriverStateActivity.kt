@@ -99,6 +99,9 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
     private lateinit var restEndText: TextView
+    private lateinit var glDailySubText: TextView
+    private lateinit var glWeeklySubText: TextView
+    private lateinit var glTwoWeekSubText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -218,6 +221,9 @@ class DriverStateActivity : AppCompatActivity() {
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
         glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
         restEndText = findViewById(R.id.dsRestEndText)
+        glDailySubText = findViewById(R.id.glDailySubText)
+        glWeeklySubText = findViewById(R.id.glWeeklySubText)
+        glTwoWeekSubText = findViewById(R.id.glTwoWeekSubText)
         findViewById<Button>(R.id.dsDetailsButton).setOnClickListener { showDetails(true) }
         findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
 
@@ -611,7 +617,8 @@ class DriverStateActivity : AppCompatActivity() {
             barTwoWeek.fillColor = colorOf(R.color.ds_track)
         }
 
-        // --- Відпочинок: коли можна починати наступну зміну (9:00 / 11:00 / 45:00) ---
+        // --- Відпочинок: компактно на головному, деталі — в «Деталі» ---
+        var restMilestones: String? = null
         if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
             val elapsed = st.pauseElapsedMin ?: 0
             fun clockIn(minFromNow: Int): String {
@@ -619,42 +626,46 @@ class DriverStateActivity : AppCompatActivity() {
                 c.add(java.util.Calendar.MINUTE, minFromNow)
                 return java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(c.time)
             }
-            fun milestone(limit: Int): String {
+            fun at(limit: Int): String {
                 val left = limit - elapsed
-                return if (left <= 0) "\u2713" + Regulation.hm(limit)
-                else "о " + clockIn(left)
+                return if (left <= 0) "\u2713вже є" else "о " + clockIn(left)
             }
             restEndText.visibility = android.view.View.VISIBLE
-            val first = if (elapsed >= REDUCED_REST_MIN)
-                "\u2713 9:00 відпочинку виконано \u2014 зміну можна починати"
-            else
-                "Наступна зміна можлива " + milestone(REDUCED_REST_MIN) + " (буде 9:00 відпочинку)"
-            restEndText.text = "\uD83D\uDECF " + first + "\n" +
-                "11:00 повний " + milestone(FULL_REST_MIN) + "  \u2022  45:00 тижневий " + milestone(2700)
-            restEndText.setTextColor(
-                colorOf(if (elapsed >= REDUCED_REST_MIN) R.color.ds_green else R.color.ds_text)
-            )
+            if (elapsed >= REDUCED_REST_MIN) {
+                restEndText.text = "\uD83D\uDECF \u2713 9:00 відпочинку виконано \u2014 можна починати зміну"
+                restEndText.setTextColor(colorOf(R.color.ds_green))
+            } else {
+                restEndText.text = "\uD83D\uDECF Наступна зміна з " + clockIn(REDUCED_REST_MIN - elapsed)
+                restEndText.setTextColor(colorOf(R.color.ds_text))
+            }
+            restMilestones = "Відпочинок:\n" +
+                "\u2022 9:00 (скорочений добовий) " + at(REDUCED_REST_MIN) + " \u2014 після нього можна починати нову зміну\n" +
+                "\u2022 11:00 (повний добовий) " + at(FULL_REST_MIN) + "\n" +
+                "\u2022 24:00 (скорочений тижневий) " + at(1440) + " \u2014 потім треба компенсувати +9 год відпочинку до кінця 3-го тижня\n" +
+                "\u2022 45:00 (тижневий) " + at(2700) + " \u2014 обнулює дев'ятки і десятки"
         } else {
             restEndText.visibility = android.view.View.GONE
         }
 
         // --- Великі клітинки залишку на головному екрані ---
-        fun leftCell(v: TextView, left: Int?, limit: Int) {
+        fun leftCell(v: TextView, sub: TextView, left: Int?, limit: Int) {
             if (left == null) {
                 v.text = "—"
                 v.setTextColor(colorOf(R.color.ds_text_dim))
+                sub.text = "немає даних"
             } else {
-                v.text = Regulation.hm(left) + "/" + Regulation.hm(limit)
+                v.text = Regulation.hm(left)
                 v.setTextColor(colorOf(when {
                     left <= 0 -> R.color.ds_red
                     left <= 60 -> R.color.ds_orange
                     else -> R.color.ds_green
                 }))
+                sub.text = "з " + Regulation.hm(limit)
             }
         }
-        leftCell(glDailyLeftText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin)
-        leftCell(glWeeklyLeftText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY)
-        leftCell(glTwoWeekLeftText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK)
+        leftCell(glDailyLeftText, glDailySubText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin)
+        leftCell(glWeeklyLeftText, glWeeklySubText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY)
+        leftCell(glTwoWeekLeftText, glTwoWeekSubText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK)
 
         // --- ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ ---
         val driveLeftCandidates = listOfNotNull(st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin)
@@ -663,6 +674,8 @@ class DriverStateActivity : AppCompatActivity() {
             val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             val endCal = java.util.Calendar.getInstance()
             endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
+            shiftUntilText.visibility = if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST)
+                android.view.View.GONE else android.view.View.VISIBLE
             shiftUntilText.text = "Зміна до " + fmt.format(endCal.time)
             shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
             val brk = st.continuousLeftMin
@@ -678,6 +691,7 @@ class DriverStateActivity : AppCompatActivity() {
                     " (найменший з лімітів: день/тиждень/два тижні)."
             }
         } else {
+            shiftUntilText.visibility = android.view.View.VISIBLE
             shiftUntilText.text = "Зміна: невідомо"
             shiftUntilText.setTextColor(colorOf(R.color.ds_text_dim))
             shiftUntilHintText.text = "Потрібні дані: F99A/F99B (LIVE) або свіжа картка .ddd"
@@ -705,6 +719,10 @@ class DriverStateActivity : AppCompatActivity() {
             dutyText.text = "Зміна: немає даних картки за сьогодні"
             dutyText.setTextColor(colorOf(R.color.ds_text_dim))
             dutyHintText.text = "Зчитайте або імпортуйте свіжу .ddd — початок зміни беремо з таймлайну картки"
+        }
+        if (restMilestones != null) {
+            shiftUntilHintText.text = listOf(shiftUntilHintText.text.toString(), restMilestones)
+                .filter { it.isNotBlank() }.joinToString("\n")
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
