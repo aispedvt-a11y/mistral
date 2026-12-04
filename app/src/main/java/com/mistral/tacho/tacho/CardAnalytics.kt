@@ -1,10 +1,16 @@
 package com.mistral.tacho.tacho
 
 import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Аналітика режиму праці/відпочинку з добових записів картки (Рег. 561/2006).
- * Усі величини — чесні підсумки з даних картки, без вигадок.
+ * Добові записи картки зберігаються в UTC, тому перед підрахунком вони
+ * реконструюються в локальні дні пристрою: локальна доба (наприклад для
+ * України UTC+2/+3) охоплює UTC 21:00 попереднього дня .. 20:59 поточного.
+ * Без цього зсуву нічне водіння після локальної півночі ділиться між двома
+ * UTC-записами, і дні з понад 9 год водіння (десятки) та відпочинки
+ * рахуються неправильно.
  */
 object CardAnalytics {
 
@@ -31,7 +37,24 @@ object CardAnalytics {
         val shiftStartMinOfDay: Int?
     )
 
+    /**
+     * Локальний день, склеєний з UTC-записів картки за часовим поясом пристрою.
+     */
+    data class LocalDay(
+        /** Дата локального дня у форматі yyyyMMdd. */
+        val key: Int,
+        /** 1440 хв: 0 відпочинок, 1 доступний, 2 робота, 3 водіння, -1 немає даних. */
+        val timeline: IntArray,
+        val drivingMinutes: Int,
+        val workMinutes: Int,
+        val availableMinutes: Int,
+        val restMinutes: Int
+    )
+
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
+
+    private fun formatKey(key: Int): String =
+        String.format("%02d.%02d.%04d", key / 10000, (key / 100) % 100, key % 10000)
 
     private fun calendarOf(key: Int): Calendar {
         val c = Calendar.getInstance()
@@ -52,6 +75,63 @@ object CardAnalytics {
         else year
         return weekYear * 100L + week
     }
+
+    /** Початок UTC-доби key у хвилинах від епохи. */
+    private fun dayStartEpochMinUtc(key: Int): Long {
+        val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        c.clear()
+        c.set(key / 10000, (key / 100) % 100 - 1, key % 100, 0, 0, 0)
+        return c.timeInMillis / 60000L
+    }
+
+    private fun keyOfEpochDay(epochDay: Long): Int {
+        val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        c.clear()
+        c.timeInMillis = epochDay * 86_400_000L
+        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 +
+            c.get(Calendar.DAY_OF_MONTH)
+    }
+
+    /**
+     * Реконструкція локальних днів: кожна хвилина UTC-таймлайна зсувається на
+     * поточний офсет часового поясу пристрою (з урахуванням літнього часу) і
+     * потрапляє у відповідний локальний день.
+     */
+    fun localDays(dailies: List<CardParser.DailyActivity>): List<LocalDay> {
+        if (dailies.isEmpty()) return emptyList()
+        val zone = TimeZone.getDefault()
+        class Acc(val key: Int) {
+            val timeline = IntArray(1440) { -1 }
+        }
+        val map = LinkedHashMap<Long, Acc>()
+        for (d in dailies.sortedBy { it.year * 10000 + it.month * 100 + it.day }) {
+            val base = dayStartEpochMinUtc(dayKey(d.year, d.month, d.day))
+            for (m in 0 until 1440) {
+                val abs = base + m
+                val localMin = abs + zone.getOffset(abs * 60000L) / 60000
+                val epochDay = Math.floorDiv(localMin, 1440L)
+                val minute = Math.floorMod(localMin, 1440L).toInt()
+                val acc = map.getOrPut(epochDay) { Acc(keyOfEpochDay(epochDay)) }
+                acc.timeline[minute] = d.timeline[m]
+            }
+        }
+        return map.values.sortedBy { it.key }.map { acc ->
+            var dr = 0; var wk = 0; var av = 0; var rs = 0
+            for (t in acc.timeline) when (t) {
+                3 -> dr++
+                2 -> wk++
+                1 -> av++
+                0 -> rs++
+            }
+            LocalDay(acc.key, acc.timeline, dr, wk, av, rs)
+        }
+    }
+
+    /** Останній локальний день з даними картки (для показу «хронології сьогодні»). */
+    fun latestLocalDay(dailies: List<CardParser.DailyActivity>): LocalDay? =
+        localDays(dailies).lastOrNull()
+
+    fun formatDayKey(key: Int): String = formatKey(key)
 
     /** Чи є в таймлайні ділянка rest тривалістю >= minLen хв, що повністю закінчується до beforeMinute. */
     private fun hasRestRunBefore(tl: IntArray, beforeMinute: Int, minLen: Int): Boolean {
@@ -84,19 +164,15 @@ object CardAnalytics {
      * імпортований старий файл показує статистику свого тижня, а не нулі.
      */
     fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
-        if (dailies.isEmpty()) return analyze(dailies, Calendar.getInstance())
-        val last = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }!!
-        val ref = Calendar.getInstance()
-        ref.clear()
-        ref.firstDayOfWeek = Calendar.MONDAY
-        ref.set(last.year, last.month - 1, last.day)
-        return analyze(dailies, ref)
+        val locals = localDays(dailies)
+        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
+        return analyze(dailies, calendarOf(locals.last().key))
     }
 
     fun analyze(dailies: List<CardParser.DailyActivity>, now: Calendar): Stats {
-        if (dailies.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
+        val locals = localDays(dailies)
+        if (locals.isEmpty()) return Stats(0, 0, 0, 0, 0, null, null, null, null, null)
         val nowWeek = weekId(now)
-        val nowWeekYear = now.get(Calendar.YEAR)
         val prevWeekCal = (now.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, -1) }
         val prevWeek = weekId(prevWeekCal)
 
@@ -104,7 +180,7 @@ object CardAnalytics {
         var prevWeekDriving = 0
         var extendedDays = 0
 
-        // Відпочинки між сусідніми днями (безперервний rest через північ).
+        // Відпочинки між сусідніми локальними днями (безперервний rest через північ).
         data class Rest(
             val key: Int,
             val minutes: Int,
@@ -115,13 +191,9 @@ object CardAnalytics {
         )
         val rests = ArrayList<Rest>()
 
-        val sorted = dailies.sortedBy { it.year * 10000 + it.month * 100 + it.day }
-
-        for (i in sorted.indices) {
-            val d = sorted[i]
-            val key = dayKey(d.year, d.month, d.day)
-            val cal = calendarOf(key)
-            val wid = weekId(cal)
+        for (i in locals.indices) {
+            val d = locals[i]
+            val wid = weekId(calendarOf(d.key))
             if (wid == nowWeek) {
                 weekDriving += d.drivingMinutes
                 if (d.drivingMinutes > 540) extendedDays++
@@ -129,32 +201,37 @@ object CardAnalytics {
                 prevWeekDriving += d.drivingMinutes
             }
             if (i > 0) {
-                val prev = sorted[i - 1]
-                val prevCal = calendarOf(dayKey(prev.year, prev.month, prev.day))
-                val diffDays = ((cal.timeInMillis - prevCal.timeInMillis) / 86_400_000L).toInt()
+                val prev = locals[i - 1]
+                val diffDays =
+                    ((calendarOf(d.key).timeInMillis - calendarOf(prev.key).timeInMillis) / 86_400_000L).toInt()
                 if (diffDays == 1) {
                     val r = trailingRest(prev.timeline) + leadingRest(d.timeline)
-                    if (r > 0) rests.add(Rest(key, r, null, prev.timeline, null, trailingRest(prev.timeline)))
+                    if (r > 0) rests.add(Rest(d.key, r, null, prev.timeline, null, trailingRest(prev.timeline)))
                 }
             }
         }
 
         // Відпочинки всередині доби (не через північ): суцільні ділянки rest >= 540 хв.
-        // Ділянки, що торкаються 00:00/23:59, пропускаємо — їх уже враховано вище разом із сусіднім днем.
-        var prevTl: IntArray? = null
-        for (d in sorted) {
+        // Ділянки, що торкаються 00:00/23:59, пропускаємо — їх вже враховано вище
+        // разом із сусіднім локальним днем.
+        for (i in locals.indices) {
+            val d = locals[i]
             var start = -1
             for (m in 0 until 1440) {
                 if (d.timeline[m] == 0) {
                     if (start < 0) start = m
                 } else {
                     if (start > 0 && m - start >= 540) {
-                        rests.add(Rest(dayKey(d.year, d.month, d.day), m - start, start, prevTl, d.timeline, 0))
+                        rests.add(
+                            Rest(
+                                d.key, m - start, start,
+                                if (i > 0) locals[i - 1].timeline else null, d.timeline, 0
+                            )
+                        )
                     }
                     start = -1
                 }
             }
-            prevTl = d.timeline
         }
         rests.sortBy { it.key }
 
@@ -176,10 +253,10 @@ object CardAnalytics {
             }
         }
 
-        // Поточний (триваючий) відпочинок: останній запис = сьогодні або вчора.
+        // Поточний (триваючий) відпочинок: останній локальний запис = сьогодні або вчора.
         val nowKey = dayKey(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
-        val last = sorted.last()
-        val lastKey = dayKey(last.year, last.month, last.day)
+        val last = locals.last()
+        val lastKey = last.key
         val nowMinOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
 
         var restStart: Int? = null

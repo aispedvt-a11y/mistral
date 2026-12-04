@@ -311,9 +311,8 @@ class DriverStateActivity : AppCompatActivity() {
 
         val info = CardStore.info
         val dailies = info?.dailyActivities ?: emptyList()
-        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
-        val cardCurrent = latest != null &&
-            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
+        val latest = if (dailies.isEmpty()) null else CardAnalytics.latestLocalDay(dailies)
+        val cardCurrent = latest != null && latest.key == todayKey()
         val stats = if (dailies.isNotEmpty()) CardAnalytics.analyze(dailies) else null
 
         val st = Regulation.compute(live, speedKmh, stats, cardCurrent, latest?.drivingMinutes)
@@ -580,7 +579,7 @@ class DriverStateActivity : AppCompatActivity() {
 
         renderWeekStats(info)
 
-        val daily = CardParser.latestDaily(info.dailyActivities)
+        val daily = CardAnalytics.latestLocalDay(info.dailyActivities)
         if (daily == null) {
             dailyDriving.text = ""
             dailyLeft.text = ""
@@ -591,8 +590,7 @@ class DriverStateActivity : AppCompatActivity() {
             renderDecisionPanel()
             return
         }
-        dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes) +
-            (if (daily.distanceKm > 0) " • пробіг ${daily.distanceKm} км" else "")
+        dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes)
         val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
         dailyLeft.text = when {
             left <= 0 -> "ДЕННИЙ ЛІМІТ 9:00 ВИЧЕРПАНО"
@@ -602,7 +600,7 @@ class DriverStateActivity : AppCompatActivity() {
         dailyLeft.setTextColor(
             if (left <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
         )
-        dayLabel.text = String.format("Хронологія %02d.%02d.%04d", daily.day, daily.month, daily.year)
+        dayLabel.text = "Хронологія " + CardAnalytics.formatDayKey(daily.key)
         strip.timeline = daily.timeline
         strip.invalidate()
         daysList.text = buildDaysList(info)
@@ -620,8 +618,8 @@ class DriverStateActivity : AppCompatActivity() {
         val info = CardStore.info ?: return null
         val dailies = info.dailyActivities
         if (dailies.isEmpty()) return null
-        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day } ?: return null
-        if ((latest.year * 10000 + latest.month * 100 + latest.day) != todayKey()) return null
+        val latest = CardAnalytics.latestLocalDay(dailies) ?: return null
+        if (latest.key != todayKey()) return null
         return CardAnalytics.analyze(dailies).restElapsedMin
     }
 
@@ -640,11 +638,10 @@ class DriverStateActivity : AppCompatActivity() {
         val speed = lastSpeedKmh
         val info = CardStore.info
         val dailies = info?.dailyActivities ?: emptyList()
-        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
+        val latest = if (dailies.isEmpty()) null else CardAnalytics.latestLocalDay(dailies)
         val stats = if (dailies.isNotEmpty()) CardAnalytics.analyze(dailies) else null
-        val dataCurrent = latest != null &&
-            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
-        val latestDate = latest?.let { String.format("%02d.%02d.%04d", it.day, it.month, it.year) } ?: "—"
+        val dataCurrent = latest != null && latest.key == todayKey()
+        val latestDate = latest?.let { CardAnalytics.formatDayKey(it.key) } ?: "—"
 
         val opt = StringBuilder()
 
@@ -753,10 +750,9 @@ class DriverStateActivity : AppCompatActivity() {
         val speed = lastSpeedKmh
         val info = CardStore.info
         val dailies = info?.dailyActivities ?: emptyList()
-        val latest = dailies.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
-        val dataCurrent = latest != null &&
-            (latest.year * 10000 + latest.month * 100 + latest.day) == todayKey()
-        val latestDate = latest?.let { String.format("%02d.%02d.%04d", it.day, it.month, it.year) } ?: "—"
+        val latest = if (dailies.isEmpty()) null else CardAnalytics.latestLocalDay(dailies)
+        val dataCurrent = latest != null && latest.key == todayKey()
+        val latestDate = latest?.let { CardAnalytics.formatDayKey(it.key) } ?: "—"
         val t = StringBuilder()
         t.append("1. ПОТОЧНИЙ СТАН (LIVE-канал)\n")
         t.append(mark(speed != null, " підключення + швидкість F902"))
@@ -804,15 +800,13 @@ class DriverStateActivity : AppCompatActivity() {
 
     /** Якщо дані картки не за сьогодні — позначаємо, на яку дату вони актуальні. */
     private fun referenceDateSuffix(info: CardParser.CardInfo): String {
-        val last = info.dailyActivities.maxByOrNull { it.year * 10000 + it.month * 100 + it.day }
-            ?: return ""
+        val last = CardAnalytics.latestLocalDay(info.dailyActivities) ?: return ""
         val now = java.util.Calendar.getInstance()
         val today = now.get(java.util.Calendar.YEAR) * 10000 +
             (now.get(java.util.Calendar.MONTH) + 1) * 100 +
             now.get(java.util.Calendar.DAY_OF_MONTH)
-        val key = last.year * 10000 + last.month * 100 + last.day
-        return if (key == today) ""
-        else String.format(" (дані станом на %02d.%02d.%04d)", last.day, last.month, last.year)
+        return if (last.key == today) ""
+        else " (дані станом на " + CardAnalytics.formatDayKey(last.key) + ")"
     }
 
     /** Тижнева аналітика та стан відпочинку — все з добових записів картки. */
