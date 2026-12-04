@@ -384,10 +384,8 @@ class MainActivity : AppCompatActivity() {
                 // Крок 2б: коректне закриття LIVE-каналу (кредит 0xFF).
                 if (CardStore.hasSavedCard(applicationContext)) {
                     appendLog("Перевірку швидкості пропущено — попереднє зчитування картки вже завершене")
-                } else if (!LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }) {
-                    statusText.text = "Транспорт рухається — зчитування відкладено"
-                    updateUiState()
-                    return@launch
+                } else {
+                    LiveReader(link).gateCardRead { msg -> runOnUiThread { appendLog(msg) } }
                 }
 
                 appendLog("Закриття LIVE-каналу…")
