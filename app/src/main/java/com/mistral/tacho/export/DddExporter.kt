@@ -13,9 +13,10 @@ import java.util.Locale
 /** Зберігає зчитані дані картки (payload DDP-передачі) у файл .ddd. */
 object DddExporter {
 
-    suspend fun save(context: Context, content: ByteArray): String {
+    suspend fun save(context: Context, content: ByteArray, cardNumber: String? = null): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val fileName = "driver_card_$stamp.ddd"
+        val safeNo = cardNumber?.filter { it.isLetterOrDigit() }?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        val fileName = if (safeNo != null) "D_${safeNo}_$stamp.ddd" else "driver_card_$stamp.ddd"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {

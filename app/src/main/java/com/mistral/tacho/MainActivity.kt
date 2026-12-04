@@ -481,7 +481,8 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             try {
-                val path = withContext(Dispatchers.IO) { DddExporter.save(applicationContext, payload) }
+                val cardNo = CardParser.extractCardNumber(payload)
+                val path = withContext(Dispatchers.IO) { DddExporter.save(applicationContext, payload, cardNo) }
                 appendLog("Експортовано: $path (${payload.size} Б)")
                 Toast.makeText(this@MainActivity, "Файл збережено: $path", Toast.LENGTH_LONG).show()
             } catch (e: Exception) {

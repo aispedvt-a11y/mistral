@@ -101,6 +101,38 @@ object CardParser {
         else -> false
     }
 
+    /**
+     * Номер картки з payload .ddd: шукає в EF 0520/0002 ASCII-послідовність
+     * «літера типу (D/C/V/U) + щонайменше 12 цифр» (CardNumber за Регламентом).
+     */
+    fun extractCardNumber(data: ByteArray): String? {
+        val files = splitFiles(data)
+        for (fid in intArrayOf(FID_DRIVING_LICENCE, FID_IDENTIFICATION)) {
+            val ef = files[fid] ?: continue
+            val n = scanCardNumber(ef)
+            if (n != null) return n
+        }
+        return null
+    }
+
+    private fun scanCardNumber(ef: ByteArray): String? {
+        var i = 0
+        while (i < ef.size) {
+            val c = ef[i].toInt() and 0xFF
+            if (c == 0x44 || c == 0x43 || c == 0x56 || c == 0x55) {
+                var j = i + 1
+                while (j < ef.size && (ef[j].toInt() and 0xFF) in 0x30..0x39) j++
+                val digits = j - i - 1
+                if (digits in 12..15) {
+                    val s = String(ef, i, j - i, Charsets.US_ASCII)
+                    if (s.all { it.isLetterOrDigit() }) return s
+                }
+            }
+            i++
+        }
+        return null
+    }
+
     fun parse(data: ByteArray): CardInfo {
         val files = splitFiles(data)
         var surname: String? = null
