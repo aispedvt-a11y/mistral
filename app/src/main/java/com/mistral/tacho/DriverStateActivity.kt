@@ -514,7 +514,12 @@ class DriverStateActivity : AppCompatActivity() {
 
         // --- HERO ---
         updatedAtText.text = "Оновлено о $now"
-        statusText.text = st.modeTitle
+        statusText.text = when (st.mode) {
+            Regulation.Mode.DRIVING -> "\uD83D\uDE9B " + st.modeTitle
+            Regulation.Mode.PAUSE -> "\u2615 " + st.modeTitle
+            Regulation.Mode.REST -> "\uD83D\uDECF " + st.modeTitle
+            Regulation.Mode.UNKNOWN -> "\u2753 " + st.modeTitle
+        }
         statusText.setTextColor(colorOf(when (st.mode) {
             Regulation.Mode.DRIVING -> R.color.ds_green
             Regulation.Mode.PAUSE -> R.color.ds_blue
@@ -676,7 +681,7 @@ class DriverStateActivity : AppCompatActivity() {
             endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
             shiftUntilText.visibility = if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST)
                 android.view.View.GONE else android.view.View.VISIBLE
-            shiftUntilText.text = "Зміна до " + fmt.format(endCal.time)
+            shiftUntilText.text = "\uD83D\uDE9B Зміна до " + fmt.format(endCal.time)
             shiftUntilText.setTextColor(colorOf(if (shiftLeftMin <= 30) R.color.ds_red else R.color.ds_text))
             val brk = st.continuousLeftMin
             shiftUntilHintText.text = when {
@@ -711,12 +716,14 @@ class DriverStateActivity : AppCompatActivity() {
                 c.add(java.util.Calendar.MINUTE, minOfDay)
                 return fmt.format(c.time)
             }
-            dutyText.text = "Зміна з " + clockAt(shiftStart) + " — на зміні " + Regulation.hm(onDuty) + " з 13:00"
+            dutyText.visibility = android.view.View.VISIBLE
+            dutyText.text = "\u231A Зміна з " + clockAt(shiftStart) + ", межа до " + clockAt(shiftStart + 780) +
+                " • на зміні " + Regulation.hm(onDuty) + " з 13:00"
             dutyText.setTextColor(colorOf(if (onDuty > 780) R.color.ds_red else R.color.ds_text))
             dutyHintText.text = "Межа зміни: до " + clockAt(shiftStart + 780) +
                 " (зі скороченим відпочинком 9:00 — до " + clockAt(shiftStart + 900) + ")"
         } else {
-            dutyText.text = "Зміна: немає даних картки за сьогодні"
+            dutyText.visibility = android.view.View.GONE
             dutyText.setTextColor(colorOf(R.color.ds_text_dim))
             dutyHintText.text = "Зчитайте або імпортуйте свіжу .ddd — початок зміни беремо з таймлайну картки"
         }
