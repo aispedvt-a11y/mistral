@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.content.res.ColorStateList
@@ -49,6 +50,7 @@ class DriverStateActivity : AppCompatActivity() {
 
     private lateinit var cardDataText: TextView
     private lateinit var readCardButton: Button
+    private lateinit var updateButton: Button
     private lateinit var readProgress: ProgressBar
     private lateinit var readProgressText: TextView
 
@@ -216,6 +218,9 @@ class DriverStateActivity : AppCompatActivity() {
         dayScheduleText = findViewById(R.id.dsDayScheduleText)
         cardDataText = findViewById(R.id.dsCardDataText)
         readCardButton = findViewById(R.id.dsReadCardButton)
+        updateButton = findViewById(R.id.dsUpdateButton)
+        updateButton.setOnClickListener { onUpdateClicked() }
+        checkForUpdate()
         readProgress = findViewById(R.id.dsReadProgress)
         readProgressText = findViewById(R.id.dsReadProgressText)
         glanceArea = findViewById(R.id.glanceArea)
@@ -378,6 +383,42 @@ class DriverStateActivity : AppCompatActivity() {
                 refreshButton.isEnabled = true
                 refreshInProgress.set(false)
             }
+        }
+    }
+
+    /** Перевірка нової версії: якщо ETag APK на гілці змінився — показуємо кнопку завантаження. */
+    private fun checkForUpdate() {
+        lifecycleScope.launch {
+            val latest = AppUpdater.latestETag() ?: return@launch
+            if (AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
+                updateButton.visibility = android.view.View.VISIBLE
+            }
+        }
+    }
+
+    private fun onUpdateClicked() {
+        updateButton.isEnabled = false
+        updateButton.text = "Завантаження оновлення…"
+        lifecycleScope.launch {
+            val id = AppUpdater.enqueueDownload(this@DriverStateActivity)
+            val uri = AppUpdater.awaitDownload(this@DriverStateActivity, id)
+            if (uri == null) {
+                updateButton.isEnabled = true
+                updateButton.text = "⬇ Помилка завантаження — спробувати ще"
+                return@launch
+            }
+            AppUpdater.latestETag()?.let { AppUpdater.saveKnownETag(this@DriverStateActivity, it) }
+            val pm = packageManager
+            if (pm.canRequestPackageInstalls()) {
+                startActivity(AppUpdater.installIntent(uri))
+            } else {
+                val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                    .setData(Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+            updateButton.isEnabled = true
+            updateButton.text = "⬇ Встановити нову версію"
         }
     }
 

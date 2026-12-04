@@ -3,3 +3,4 @@ META-INF/
 *.class
 TachoLink.zip
 tachoextract.zip
+logs/
