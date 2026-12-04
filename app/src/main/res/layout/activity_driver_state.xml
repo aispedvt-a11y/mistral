@@ -153,7 +153,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ЛІМІТИ ЗАРАЗ"
+                android:text="ЗАЛИШОК ЛІМІТІВ"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -225,6 +225,15 @@
                     android:textColor="@color/ds_text"
                     android:textSize="13sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/dsCountersHintText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Десятка — день з їздою понад 9:00, макс 2 на тиждень. Дев’ятка — нічний відпочинок 9:00 замість 11:00, макс 3 між тижневими відпочинками."
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- ПЕРЕРВА 15 + 30 -->

@@ -116,11 +116,29 @@ object CardAnalytics {
             }
         }
 
+        // Відпочинки всередині доби (не через північ): суцільні ділянки rest >= 540 хв.
+        // Ділянки, що торкаються 00:00/23:59, пропускаємо — їх уже враховано вище разом із сусіднім днем.
+        for (d in sorted) {
+            var start = -1
+            for (m in 0 until 1440) {
+                if (d.timeline[m] == 0) {
+                    if (start < 0) start = m
+                } else {
+                    if (start > 0 && m - start >= 540) rests.add(Rest(dayKey(d.year, d.month, d.day), m - start, start))
+                    start = -1
+                }
+            }
+        }
+        rests.sortBy { it.key }
+
         // Скорочені відпочинки: тільки після останнього тижневого відпочинку (>=45 год).
         var reducedRests = 0
         for (r in rests) {
-            if (r.minutes >= 2700) reducedRests = 0 // тижневий відпочинок — лічильник скидається
-            else if (r.minutes >= 540) reducedRests++
+            if (r.minutes >= 1440) {
+                reducedRests = 0 // тижневий відпочинок (45 год або скорочений 24 год) — лічильник скидається
+            } else if (r.minutes >= 540 && r.minutes < 660) {
+                reducedRests++ // скорочений добовий відпочинок: 9:00..10:59 (повний 11:00 не рахується)
+            }
         }
 
         // Поточний (триваючий) відпочинок: останній запис = сьогодні або вчора.

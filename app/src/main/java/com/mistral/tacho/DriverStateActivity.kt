@@ -445,7 +445,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
-            reducedRestsLeftText.text = "Відпочинки 9:00: ${REDUCED_RESTS_MAX - rrLeft}/$REDUCED_RESTS_MAX"
+            reducedRestsLeftText.text = "Відпочинки 9:00: використано ${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"
             reducedRestsLeftText.setTextColor(colorOf(if (rrLeft == 0) R.color.ds_red else R.color.ds_text))
         } else {
             reducedRestsLeftText.text = "Відпочинки 9:00: —"
@@ -453,7 +453,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val extLeft = stats?.extendedDaysUsed?.let { (EXTENDED_DAYS_MAX - it).coerceAtLeast(0) }
         if (extLeft != null) {
-            extendedDaysLeftText.text = "Дні 10:00: ${EXTENDED_DAYS_MAX - extLeft}/$EXTENDED_DAYS_MAX"
+            extendedDaysLeftText.text = "Дні 10:00: використано ${EXTENDED_DAYS_MAX - extLeft}/${EXTENDED_DAYS_MAX}"
             extendedDaysLeftText.setTextColor(colorOf(if (extLeft == 0) R.color.ds_amber else R.color.ds_text))
         } else {
             extendedDaysLeftText.text = "Дні 10:00: —"
