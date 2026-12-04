@@ -109,7 +109,7 @@ class TachographLink(context: Context) {
     // top-up back to 32 whenever the estimate drops to 8 or below. The VU needs a healthy
     // transmit window to answer RequestUpload and to stream the card download; keeping it
     // at 1 (previous scheme) starves the VU and stalls step 3/6.
-    private val creditWindow = 32
+    private val creditWindow = 127
     private val creditLowWater = 8
 
     private val pendingRx = AtomicReference<CancellableContinuation<ByteArray>?>(null)
