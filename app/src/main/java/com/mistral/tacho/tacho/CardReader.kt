@@ -191,7 +191,10 @@ class CardReader(private val link: TachographLink) {
             while (true) {
                 val waitMs = when {
                     firstPacket -> FIRST_PACKET_TIMEOUT_MS
-                    ackTransmissions < MAX_TRANSMISSIONS -> POST_ACK_QUICK_WAIT_MS
+                    // Швидкий повтор ACK має сенс лише всередині ланцюга даних.
+                    // Поки першого підкадра немає (NRC 0x78 вже був) — чекаємо довго:
+                    // VU готує передачу понад 10 с.
+                    lastAck != null && ackTransmissions < MAX_TRANSMISSIONS -> POST_ACK_QUICK_WAIT_MS
                     else -> SUBMESSAGE_IDLE_TIMEOUT_MS
                 }
                 val message = link.awaitMessage(waitMs)
