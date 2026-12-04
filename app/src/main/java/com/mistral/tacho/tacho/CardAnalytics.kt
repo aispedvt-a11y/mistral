@@ -133,20 +133,6 @@ object CardAnalytics {
 
     fun formatDayKey(key: Int): String = formatKey(key)
 
-    /** Чи є в таймлайні ділянка rest тривалістю >= minLen хв, що повністю закінчується до beforeMinute. */
-    private fun hasRestRunBefore(tl: IntArray, beforeMinute: Int, minLen: Int): Boolean {
-        var start = -1
-        for (m in 0 until beforeMinute) {
-            if (tl[m] == 0) {
-                if (start < 0) start = m
-            } else {
-                if (start >= 0 && m - start >= minLen) return true
-                start = -1
-            }
-        }
-        return start >= 0 && beforeMinute - start >= minLen
-    }
-
     fun trailingRest(tl: IntArray): Int {
         var i = 1439; var n = 0
         while (i >= 0 && tl[i] == 0) { n++; i-- }
@@ -157,6 +143,28 @@ object CardAnalytics {
         var i = 0; var n = 0
         while (i < 1440 && tl[i] == 0) { n++; i++ }
         return n
+    }
+
+    /** Те саме, але «невідомо» (-1, картка не вставлена) теж рахується — для виявлення тижневого відпочинку. */
+    private fun trailingRestLike(tl: IntArray): Int {
+        var i = 1439; var n = 0
+        while (i >= 0 && (tl[i] == 0 || tl[i] == -1)) { n++; i-- }
+        return n
+    }
+
+    private fun leadingRestLike(tl: IntArray): Int {
+        var i = 0; var n = 0
+        while (i < 1440 && (tl[i] == 0 || tl[i] == -1)) { n++; i++ }
+        return n
+    }
+
+    /** Чи є після minute реальна активність (не rest і не «невідомо»). */
+    private fun hasActivityAfter(tl: IntArray, minute: Int): Boolean {
+        for (m in minute until 1440) {
+            val t = tl[m]
+            if (t != 0 && t != -1) return true
+        }
+        return false
     }
 
     /**
@@ -181,13 +189,14 @@ object CardAnalytics {
         var extendedDays = 0
 
         // Відпочинки між сусідніми локальними днями (безперервний rest через північ).
+        // restLikeMinutes рахує rest + «невідомо» (картка не вставлена) — лише для
+        // виявлення тижневого відпочинку; дев'ятки рахуються тільки за справжнім rest.
         data class Rest(
             val key: Int,
             val minutes: Int,
-            val startMinOfDay: Int?,
-            val prevTimeline: IntArray?,
-            val ownTimeline: IntArray?,
-            val trailingLen: Int
+            val restLikeMinutes: Int,
+            /** Відпочинок завершився: після нього є реальна активність у даних. */
+            val finished: Boolean
         )
         val rests = ArrayList<Rest>()
 
@@ -205,8 +214,18 @@ object CardAnalytics {
                 val diffDays =
                     ((calendarOf(d.key).timeInMillis - calendarOf(prev.key).timeInMillis) / 86_400_000L).toInt()
                 if (diffDays == 1) {
-                    val r = trailingRest(prev.timeline) + leadingRest(d.timeline)
-                    if (r > 0) rests.add(Rest(d.key, r, null, prev.timeline, null, trailingRest(prev.timeline)))
+                    val tr = trailingRest(prev.timeline)
+                    val ld = leadingRest(d.timeline)
+                    val r = tr + ld
+                    if (r > 0) {
+                        val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
+                        rests.add(Rest(d.key, r, rl, hasActivityAfter(d.timeline, ld)))
+                    } else {
+                        val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
+                        if (rl >= 720) {
+                            rests.add(Rest(d.key, 0, rl, hasActivityAfter(d.timeline, leadingRestLike(d.timeline))))
+                        }
+                    }
                 }
             }
         }
@@ -222,12 +241,7 @@ object CardAnalytics {
                     if (start < 0) start = m
                 } else {
                     if (start > 0 && m - start >= 540) {
-                        rests.add(
-                            Rest(
-                                d.key, m - start, start,
-                                if (i > 0) locals[i - 1].timeline else null, d.timeline, 0
-                            )
-                        )
+                        rests.add(Rest(d.key, m - start, m - start, true))
                     }
                     start = -1
                 }
@@ -236,20 +250,19 @@ object CardAnalytics {
         rests.sortBy { it.key }
 
         // Скорочені відпочинки: тільки після останнього тижневого відпочинку (>=45 год).
+        // Тижневий відпочинок: сумарний rest/невідомо >= 24 год між змінами.
+        // Незавершений відпочинок (поточний, ще триває на момент зчитування) не рахується.
         var reducedRests = 0
         for (r in rests) {
-            if (r.minutes >= 1440) {
+            if (r.restLikeMinutes >= 1440 && r.finished) {
                 reducedRests = 0 // тижневий відпочинок (45 год або скорочений 24 год) — лічильник скидається
-            } else if (r.minutes >= 540 && r.minutes < 660) {
-                // Спліт-відпочинок 3:00 + 9:00 = повний добовий відпочинок (ст. 8.2) — дев'ятку НЕ витрачає.
-                val isSplit = if (r.startMinOfDay != null) {
-                    (r.ownTimeline != null && hasRestRunBefore(r.ownTimeline, r.startMinOfDay, 180)) ||
-                        (r.prevTimeline != null && hasRestRunBefore(r.prevTimeline, 1440, 180))
-                } else {
-                    r.prevTimeline != null && r.trailingLen > 0 &&
-                        hasRestRunBefore(r.prevTimeline, 1440 - r.trailingLen, 180)
-                }
-                if (!isSplit) reducedRests++ // скорочений добовий відпочинок: 9:00..10:59
+            } else if (r.finished && r.minutes >= 540 && r.minutes < 660) {
+                // Скорочений добовий відпочинок 9:00..10:59 — витрачає одну з трьох дев'яток.
+                // Кожен завершений такий відпочинок рахується, як і в тахографа: підтверджено
+                // реальним .ddd (01.12 10:11 і 02.12 9:03 — скорочені; ніч 03→04.12 з карткою
+                // поза тахографом VU не рахує, бо це «невідомо», а не rest).
+                // Спліт 3+9 (ст. 8.2) тут не виділяється: на реальних даних він не зустрічався.
+                reducedRests++
             }
         }
 

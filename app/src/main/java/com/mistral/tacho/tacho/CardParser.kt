@@ -245,27 +245,34 @@ object CardParser {
 
         var prevMinute = 0
         var prevType = 0
+        var prevNoCard = false
         for (w in 0 until wordCount) {
             val v = be16(buf, offset + w * 2)
+            // Біт 13: 1 = картка не була вставлена, дані за цей період невідомі (ст. 8)
+            val noCard = ((v shr 13) and 0x01) == 1
             val type = (v shr 11) and 0x03
             val minute = (v and 0x07FF).coerceAtMost(1440)
             if (w == 0) {
                 // Перше слово — статус на 00:00.
                 prevType = type
+                prevNoCard = noCard
                 prevMinute = minute
                 continue
             }
             var m = if (minute < prevMinute) prevMinute else minute
+            val value = if (prevNoCard) -1 else prevType
             while (prevMinute < m) {
-                if (prevMinute in 0..1439) timeline[prevMinute] = prevType
+                if (prevMinute in 0..1439) timeline[prevMinute] = value
                 prevMinute++
             }
             prevType = type
+            prevNoCard = noCard
         }
         // Остання зміна діє до півночі.
         var m = prevMinute
+        val tailValue = if (prevNoCard) -1 else prevType
         while (m < 1440) {
-            if (timeline[m] == -1) timeline[m] = prevType
+            if (timeline[m] == -1) timeline[m] = tailValue
             m++
         }
 
