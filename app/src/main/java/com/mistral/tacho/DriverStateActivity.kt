@@ -740,6 +740,73 @@ class DriverStateActivity : AppCompatActivity() {
             chronology.add(placeCard(visits[i], if (i > 0) visits[i - 1] else null, fmt))
         }
         for (v in chronology.asReversed()) bordersList.addView(v)
+
+        val crossings = CardStore.info?.borderCrossings.orEmpty()
+        if (crossings.isNotEmpty()) {
+            addHeader(bordersList, "\uD83D\uDEA7 АВТОМАТИЧНІ КОРДОНИ (G2v2, EF 0523) — тап → мапа")
+            val cfmt = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+            val ccal = java.util.Calendar.getInstance()
+            for (c in crossings.asReversed()) {
+                val card = LinearLayout(this)
+                card.orientation = LinearLayout.VERTICAL
+                card.setPadding(dp(10), dp(8), dp(10), dp(8))
+                val cbg = android.graphics.drawable.GradientDrawable()
+                cbg.setColor(colorOf(R.color.ds_card))
+                cbg.cornerRadius = dp(10).toFloat()
+                card.background = cbg
+                card.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(4), 0, dp(4)) }
+
+                val uaL = nationUa[c.nationLeft]
+                val uaR = nationUa[c.nationRight]
+                val title = TextView(this)
+                title.text = "${flagOf(uaL?.second ?: "")} ${uaL?.first ?: c.nationLeft} → " +
+                    "${flagOf(uaR?.second ?: "")} ${uaR?.first ?: c.nationRight}"
+                title.setTextColor(colorOf(R.color.ds_blue))
+                title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+                title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                card.addView(title)
+
+                val sub = TextView(this)
+                ccal.timeInMillis = c.epochSec * 1000
+                sub.text = "${cfmt.format(ccal.time)} • одометр ${String.format("%,d", c.odometerKm).replace(',', ' ')} км"
+                sub.setTextColor(colorOf(R.color.ds_text))
+                sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                sub.fontFeatureSettings = "tnum"
+                card.addView(sub)
+
+                if (c.gnssLat != null && c.gnssLon != null) {
+                    val coords = TextView(this)
+                    coords.text = "\uD83D\uDCCD ${String.format("%.4f", c.gnssLat)}, ${String.format("%.4f", c.gnssLon)}"
+                    coords.setTextColor(colorOf(R.color.ds_text_dim))
+                    coords.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                    coords.fontFeatureSettings = "tnum"
+                    card.addView(coords)
+                }
+
+                val lat = c.gnssLat
+                val lon = c.gnssLon
+                card.setOnClickListener {
+                    if (lat != null && lon != null) {
+                        try {
+                            startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("geo:$lat,$lon?q=$lat,$lon")
+                                )
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                bordersList.addView(card)
+            }
+            addRow(bordersList, "Джерело: EF 0523 картки (Smart Tacho G2v2). Координати — GNSS тахографа.",
+                R.color.ds_text_dim, false, 11f)
+        }
+
         addRow(bordersList, "Джерело: EF Places картки водія. Тап на місце → лог того дня.",
             R.color.ds_text_dim, false, 11f)
     }
@@ -884,6 +951,16 @@ class DriverStateActivity : AppCompatActivity() {
             }
         }
 
+        val lastWithGnss = visit.lastOrNull { it.gnssLat != null && it.gnssLon != null }
+        if (lastWithGnss != null) {
+            val gnss = TextView(this)
+            gnss.text = "\uD83D\uDCCD ${String.format("%.4f", lastWithGnss.gnssLat)}, ${String.format("%.4f", lastWithGnss.gnssLon)}"
+            gnss.setTextColor(colorOf(R.color.ds_text_dim))
+            gnss.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            gnss.fontFeatureSettings = "tnum"
+            card.addView(gnss)
+        }
+
         val dayKey = calStart.get(java.util.Calendar.YEAR) * 10000 +
             (calStart.get(java.util.Calendar.MONTH) + 1) * 100 + calStart.get(java.util.Calendar.DAY_OF_MONTH)
         card.setOnClickListener { openAnalysisDay(dayKey) }
@@ -943,10 +1020,53 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val entries = CardAnalytics.restEntries(dailies)
         val locals = CardAnalytics.localDays(dailies)
+        val stats = CardAnalytics.analyze(dailies)
         val weeklies = entries.filter { it.finished && !it.longPause && it.restLikeMinutes >= 1440 }
         val lastWeeklyKey = weeklies.lastOrNull()?.key ?: 0
         val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
-        val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
+        val tens = CardAnalytics.shifts(dailies).filter { it.drivingMinutes > 540 && it.endDayKey > lastWeeklyKey }
+
+        addHeader(weeklyList, "\uD83D\uDD52 ЛІМІТ 6×24 ГОД ДО ТИЖНЕВОГО ВІДПОЧИНКУ")
+        val l144 = stats.weekly144LeftMin
+        if (l144 == null) {
+            addRow(weeklyList, "• тижневий відпочинок не знайдено в даних картки", R.color.ds_text_dim, false, 13f)
+        } else {
+            val bar144 = BarGaugeView(this)
+            bar144.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(10)
+            )
+            bar144.max = 8640
+            bar144.value = (8640 - l144).coerceIn(0, 8640)
+            bar144.fillColor = colorOf(
+                if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_blue
+            )
+            weeklyList.addView(bar144)
+            addRow(
+                weeklyList,
+                when {
+                    l144 < 0 -> "⚠ прострочено на ${Regulation.hm(-l144)} — тижневий відпочинок мав початися!"
+                    l144 <= 480 -> "лишилось ${Regulation.hm(l144)} — плануй тижневий уже зараз"
+                    else -> "лишилось ${Regulation.hm(l144)} з 144 год"
+                },
+                if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_text,
+                l144 < 0, 13f
+            )
+            stats.weekly144DeadlineEpochMin?.let { dl ->
+                val c = java.util.Calendar.getInstance()
+                c.timeInMillis = dl * 60000L
+                val t = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(c.time)
+                addRow(weeklyList, "почати тижневий відпочинок не пізніше $t", R.color.ds_text_dim, false, 12f)
+            }
+        }
+        if (stats.twoReducedWeekliesInRow) {
+            addRow(weeklyList, "⚠ два скорочені тижневі підряд — заборонено (ст. 8.7): потрібен повний 45:00", R.color.ds_red, true, 13f)
+        }
+        if ((stats.weeklyDebtMin ?: 0) > 0 && !stats.weeklyDebtRepaid) {
+            val dlKey = stats.weeklyDebtDeadlineKey
+            addRow(weeklyList, "Борг за останнім скороченим тижневим: ${Regulation.hm(stats.weeklyDebtMin!!)}" +
+                (if (dlKey != null) " — віддати до ~${weeklyDate(dlKey)}" else ""),
+                R.color.ds_amber, false, 13f)
+        }
 
         addHeader(weeklyList, "\uD83D\uDE9B ДЕВ'ЯТКИ ЦИКЛУ — відпочинки 9:00–10:59 між тижневими")
         weeklyList.addView(pipsRow(nines.size, 3, R.color.ds_green, "${nines.size} з 3 використано"))
@@ -974,7 +1094,7 @@ class DriverStateActivity : AppCompatActivity() {
         if (tens.isNotEmpty()) {
             addHeader(weeklyList, "ДНІ З ДЕСЯТКАМИ (тап → лог дня)")
             for (dd in tens.asReversed()) {
-                weeklyList.addView(dayLinkRow(dd.key, "\u23F1 ${weeklyDate(dd.key)} — їзда ${Regulation.hm(dd.drivingMinutes)}", R.color.ds_orange))
+                weeklyList.addView(dayLinkRow(dd.endDayKey, "\u23F1 ${weeklyDate(dd.endDayKey)} — зміна з їздою ${Regulation.hm(dd.drivingMinutes)}", R.color.ds_orange))
             }
         }
         addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
@@ -1156,7 +1276,7 @@ class DriverStateActivity : AppCompatActivity() {
     /** Серйозність кожного дня: 2 = порушення, 1 = зауваження, 0 = чисто + маркери подій. */
     private fun computeDayAnalysis(
         dailies: List<CardParser.DailyActivity>
-    ): Pair<List<DayAnalysis>, Map<Int, Int>> {
+    ): Triple<List<DayAnalysis>, Map<Int, Int>, Map<Int, Int>> {
         val locals = CardAnalytics.localDays(dailies)
         val entries = CardAnalytics.restEntries(dailies)
         val restByEnd = HashMap<Int, MutableList<CardAnalytics.RestEntry>>()
@@ -1168,6 +1288,28 @@ class DriverStateActivity : AppCompatActivity() {
         // а не дві половини по календарних днях. Питання зміни/dесятки вносимо в день ЗАВЕРШЕННЯ зміни.
         val shiftIssues = HashMap<Int, MutableList<Pair<Int, String>>>()
         val tensEndDays = HashSet<Int>()
+        val weekWork = HashMap<Int, Int>()
+        for (d in locals) {
+            val wk = mondayKeyOf(d.key)
+            weekWork[wk] = (weekWork[wk] ?: 0) + d.drivingMinutes + d.workMinutes
+        }
+        val split9EndKeys = HashSet<Int>()
+        for (i in 1 until entries.size) {
+            val r = entries[i]
+            val p = entries[i - 1]
+            if (r.finished && r.restLikeMinutes in 540..659 &&
+                p.finished && p.restLikeMinutes >= 180 && p.restLikeMinutes < 540 &&
+                (r.endStreamAbs - p.startStreamAbs) <= 1440L + 60L
+            ) {
+                split9EndKeys.add(r.key)
+            }
+        }
+        val manualByDay = HashMap<Int, Int>()
+        for (dd in dailies) {
+            if (dd.manualMinutes >= 15) {
+                manualByDay[dd.year * 10000 + dd.month * 100 + dd.day] = dd.manualMinutes
+            }
+        }
         for (s in CardAnalytics.shifts(dailies)) {
             if (s.drivingMinutes > 540) {
                 val wk = mondayKeyOf(s.endDayKey)
@@ -1175,6 +1317,9 @@ class DriverStateActivity : AppCompatActivity() {
                 tensEndDays.add(s.endDayKey)
             }
             val list = shiftIssues.getOrPut(s.endDayKey) { ArrayList() }
+            if (s.hasNightWork && s.nightWorkMin > 600) {
+                list.add(R.color.ds_red to "нічна робота ${Regulation.hm(s.nightWorkMin)} — понад 10:00 (2002/15/EC)")
+            }
             if (s.dutyMinutes > 900) {
                 list.add(R.color.ds_red to "зміна ${Regulation.hm(s.dutyMinutes)} — понад 15:00 (ст. 8.2)")
             } else if (s.dutyMinutes > 780) {
@@ -1220,8 +1365,12 @@ class DriverStateActivity : AppCompatActivity() {
                     r.longPause ->
                         issues.add(R.color.ds_blue to "\uD83D\uDECC \u0442\u0440\u0438\u0432\u0430\u043b\u0430 \u043f\u0435\u0440\u0435\u0440\u0432\u0430 ${r.restLikeMinutes / 1440} \u0434\u0456\u0431 (\u043a\u0430\u0440\u0442\u0430 \u043f\u043e\u0437\u0430 \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u043e\u043c) \u2014 \u044f\u043a\u0449\u043e \u0431\u0443\u043b\u0438 \u0440\u0443\u0445 \u0430\u0431\u043e \u0440\u043e\u0431\u043e\u0442\u0430, \u043c\u0430\u0454 \u0431\u0443\u0442\u0438 \u0440\u0443\u0447\u043d\u0438\u0439 \u0432\u043f\u0438\u0441")
                     r.restLikeMinutes in 540..659 -> {
-                        issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.restLikeMinutes)} (дев'ятка)")
-                        markers.add(colorOf(R.color.ds_amber))
+                        if (r.key in split9EndKeys) {
+                            issues.add(R.color.ds_blue to "\uD83D\uDECC спліт 3+9 зараховано як повний добовий відпочинок — дев'ятку не списано")
+                        } else {
+                            issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.restLikeMinutes)} (дев'ятка)")
+                            markers.add(colorOf(R.color.ds_amber))
+                        }
                     }
                     r.restLikeMinutes < 540 && r.restLikeMinutes >= 180 ->
                         if (r.overnight) issues.add(R.color.ds_red to "\uD83D\uDECF \u0432\u0456\u0434\u043f\u043e\u0447\u0438\u043d\u043e\u043a ${Regulation.hm(r.restLikeMinutes)} \u2014 \u043c\u0435\u043d\u0448\u0435 9:00 (\u0441\u0442. 8.2)")
@@ -1232,6 +1381,9 @@ class DriverStateActivity : AppCompatActivity() {
                 if (r.restLikeMinutes >= 1440) markers.add(colorOf(R.color.ds_blue))
             }
             if (d.key in tensEndDays) markers.add(colorOf(R.color.ds_orange))
+            manualByDay[d.key]?.let { mm ->
+                issues.add(R.color.ds_blue to "\uD83D\uDDFA є ручний впис: ${Regulation.hm(mm)}")
+            }
             borderWarning[d.key]?.let { cross ->
                 issues.add(
                     R.color.ds_amber to
@@ -1256,7 +1408,7 @@ class DriverStateActivity : AppCompatActivity() {
                 )
             )
         }
-        return out to weekTens
+        return Triple(out, weekTens, weekWork)
     }
 
     private fun analysisMonthName(m0: Int): String =
@@ -1290,7 +1442,7 @@ class DriverStateActivity : AppCompatActivity() {
             addRow(analysisList, "Немає даних картки для аналізу. Зчитай картку або імпортуй .ddd.")
             return
         }
-        val (infos, weekTens) = computeDayAnalysis(dailies)
+        val (infos, weekTens, weekWork) = computeDayAnalysis(dailies)
         if (analysisYear == 0) {
             val last = infos.last().key
             analysisYear = last / 10000
@@ -1334,7 +1486,7 @@ class DriverStateActivity : AppCompatActivity() {
 
         renderMonthSummary(monthInfos)
         renderDayCard(infos)
-        renderAnalysisSummary(infos, weekTens)
+        renderAnalysisSummary(infos, weekTens, weekWork)
     }
 
     private fun shiftMonth(delta: Int) {
@@ -1631,7 +1783,11 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     /** Текстовий висновок під графікою: підсумок порушень + тижневі суми їзди. */
-    private fun renderAnalysisSummary(infos: List<DayAnalysis>, weekTens: Map<Int, Int>) {
+    private fun renderAnalysisSummary(
+        infos: List<DayAnalysis>,
+        weekTens: Map<Int, Int>,
+        weekWork: Map<Int, Int>
+    ) {
         analysisList.removeAllViews()
         val viol = infos.count { it.severity == 2 }
         val warn = infos.count { it.severity == 1 }
@@ -1658,11 +1814,13 @@ class DriverStateActivity : AppCompatActivity() {
         for (wk in weekDriving.keys.sorted()) {
             val dr = weekDriving[wk] ?: 0
             val tn = weekTens[wk] ?: 0
+            val ww = weekWork[wk] ?: 0
             val over = dr > Regulation.WEEKLY
+            val workOver = ww > 3600
             addRow(
                 analysisList,
-                "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • десяток $tn/2",
-                if (over || tn > 2) R.color.ds_red else R.color.ds_text_dim, false, 13f
+                "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • робота ${Regulation.hm(ww)} з 60:00 • десяток $tn/2",
+                if (over || tn > 2 || workOver) R.color.ds_red else R.color.ds_text_dim, false, 13f
             )
         }
         renderControlEvents()
@@ -1907,7 +2065,17 @@ class DriverStateActivity : AppCompatActivity() {
         val st = Regulation.compute(live, speedKmh, stats, cardCurrent, latest?.drivingMinutes)
 
         // --- HERO ---
-        updatedAtText.text = "Оновлено о $now"
+        updatedAtText.text = "Оновлено о $now" + when {
+            info == null -> ""
+            cardCurrent -> " • ✓ дані актуальні"
+            latest != null -> " • ⚠ потрібне оновлення картки (дані з ${String.format("%02d.%02d", latest.key % 100, latest.key / 100 % 100)})"
+            else -> " • ⚠ потрібне оновлення картки"
+        }
+        updatedAtText.setTextColor(
+            colorOf(
+                if (info != null && !cardCurrent) R.color.ds_amber else R.color.ds_text_dim
+            )
+        )
         statusText.text = when (st.mode) {
             Regulation.Mode.DRIVING -> "\uD83D\uDE9B " + st.modeTitle
             Regulation.Mode.PAUSE -> "\u2615 " + st.modeTitle

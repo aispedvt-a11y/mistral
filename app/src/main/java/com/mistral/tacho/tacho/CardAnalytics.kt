@@ -38,7 +38,19 @@ object CardAnalytics {
         /** Початок поточної (відкритої) зміни в реальних епоха-хвилинах, або null. */
         val shiftStartEpochMin: Long? = null,
         /** Скільки хвилин триває поточна зміна (до «зараз»), або null. */
-        val shiftDutyElapsedMin: Int? = null
+        val shiftDutyElapsedMin: Int? = null,
+        /** Дедлайн початку тижневого відпочинку (6×24 від кінця останнього тижневого), епоха-хв. */
+        val weekly144DeadlineEpochMin: Long? = null,
+        /** Скільки лишилось до дедлайну 144 год, хв (може бути від'ємним = прострочено). */
+        val weekly144LeftMin: Int? = null,
+        /** Непогашений борг за останнім скороченим тижневим, хв (0 = нема боргу). */
+        val weeklyDebtMin: Int? = null,
+        /** Дата-дедлайн компенсації боргу (неділя 3-го наступного тижня). */
+        val weeklyDebtDeadlineKey: Int? = null,
+        /** Борг останнього скороченого тижневого ймовірно віддано. */
+        val weeklyDebtRepaid: Boolean = false,
+        /** Два скорочені тижневі підряд — заборонено (ст. 8.7). */
+        val twoReducedWeekliesInRow: Boolean = false
     )
 
     /**
@@ -65,7 +77,11 @@ object CardAnalytics {
         /** Довга пауза без карти (>3 діб): відпустка/відгул з ручним вписом — не тижневий відпочинок. */
         val longPause: Boolean = false,
         /** Відпочинок переходить через північ (нічний сон), а не денна перерва. */
-        val overnight: Boolean = false
+        val overnight: Boolean = false,
+        /** Абсолютна хвилина початку в зшитому потоці (для вікон спліту 3+9 і дедлайнів). */
+        val startStreamAbs: Long = 0,
+        /** Абсолютна хвилина кінця (ексклюзивно) в зшитому потоці. */
+        val endStreamAbs: Long = 0
     )
 
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
@@ -79,6 +95,21 @@ object CardAnalytics {
         c.firstDayOfWeek = Calendar.MONDAY
         c.set(key / 10000, (key / 100) % 100 - 1, key % 100)
         return c
+    }
+
+    private fun mondayKeyOf(key: Int): Int {
+        val c = calendarOf(key)
+        c.firstDayOfWeek = Calendar.MONDAY
+        val dow = c.get(Calendar.DAY_OF_WEEK)
+        val diff = if (dow == Calendar.SUNDAY) -6 else Calendar.MONDAY - dow
+        c.add(Calendar.DAY_OF_MONTH, diff)
+        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)
+    }
+
+    private fun addDays(key: Int, days: Int): Int {
+        val c = calendarOf(key)
+        c.add(Calendar.DAY_OF_MONTH, days)
+        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)
     }
 
     private fun weekId(cal: Calendar): Long {
@@ -221,7 +252,8 @@ object CardAnalytics {
                     RestEntry(
                         keyOfEpochDay(Math.floorDiv(absEnd - 1, 1440L)),
                         realRest, len, finished, len > 3 * 1440,
-                        Math.floorDiv(runStart, 1440L) != Math.floorDiv(absEnd - 1, 1440L)
+                        Math.floorDiv(runStart, 1440L) != Math.floorDiv(absEnd - 1, 1440L),
+                        runStart, absEnd
                     )
                 )
             }
@@ -269,7 +301,11 @@ object CardAnalytics {
         /** Від початку зміни до останньої активності (тривалість робочого періоду). */
         val dutyMinutes: Int,
         val startDayKey: Int,
-        val endDayKey: Int
+        val endDayKey: Int,
+        /** Робота (молотки + їзда) у нічні години 00:00–04:00 цієї зміни, хв. */
+        val nightWorkMin: Int = 0,
+        /** Чи була в зміні активність у нічні години (умова ліміту 2002/15/EC). */
+        val hasNightWork: Boolean = false
     )
 
     /** Зміни за 24-год циклом: будуються на тому самому зшитому потоці хвилин, що й restEntries. */
@@ -287,6 +323,7 @@ object CardAnalytics {
         var driving = 0
         var work = 0
         var restRun = 0
+        var nightWork = 0
 
         fun close(finished: Boolean) {
             if (shStart >= 0 && shLast >= shStart) {
@@ -295,11 +332,12 @@ object CardAnalytics {
                         shStart, shLast + 1, finished, driving, work,
                         (shLast + 1 - shStart).toInt(),
                         keyOfEpochDay(Math.floorDiv(shStart, 1440L)),
-                        keyOfEpochDay(Math.floorDiv(shLast, 1440L))
+                        keyOfEpochDay(Math.floorDiv(shLast, 1440L)),
+                        nightWork, nightWork > 0
                     )
                 )
             }
-            shStart = -1L; shLast = -1L; driving = 0; work = 0; restRun = 0
+            shStart = -1L; shLast = -1L; driving = 0; work = 0; restRun = 0; nightWork = 0
         }
 
         for (day in firstDay..lastDay) {
@@ -320,6 +358,8 @@ object CardAnalytics {
                         shLast = abs
                         if (tl[m] == 3) driving++
                         if (tl[m] == 2) work++
+                        // Нічні години 00:00–04:00 (2002/15/EC): робота/їзда в цей період
+                        if (m < 300 && (tl[m] == 2 || tl[m] == 3)) nightWork++
                         restRun = 0
                     }
                 }
@@ -383,7 +423,8 @@ object CardAnalytics {
                 // робить пару регулярним добовим відпочинком — дев'ятку НЕ списуємо.
                 val prev = rests.getOrNull(idx - 1)
                 val splitRest = prev != null && prev.finished &&
-                    prev.restLikeMinutes >= 180 && prev.restLikeMinutes < 540
+                    prev.restLikeMinutes >= 180 && prev.restLikeMinutes < 540 &&
+                    (r.endStreamAbs - prev.startStreamAbs) <= 1440L + 60L
                 if (!splitRest) reducedRests++
             }
         }
@@ -476,6 +517,33 @@ object CardAnalytics {
 
         val lastRest = rests.lastOrNull()?.minutes
 
+        val weekliesAll = rests.filter { it.finished && !it.longPause && it.restLikeMinutes >= 1440 }
+        val nowRealMin = now.timeInMillis / 60000L
+        var w144Deadline: Long? = null
+        var w144Left: Int? = null
+        weekliesAll.lastOrNull()?.let { lw ->
+            val lwEndReal = calendarOf(lw.key).timeInMillis / 60000L + lw.endStreamAbs % 1440L
+            w144Deadline = lwEndReal + 8640L
+            w144Left = (lwEndReal + 8640L - nowRealMin).toInt()
+        }
+
+        var debtMin: Int? = null
+        var debtDeadline: Int? = null
+        var debtRepaid = false
+        val lastReduced = weekliesAll.lastOrNull { it.restLikeMinutes < 2700 }
+        if (lastReduced != null) {
+            val debt = 2700 - lastReduced.restLikeMinutes
+            debtMin = debt
+            debtDeadline = addDays(mondayKeyOf(lastReduced.key), 27)
+            debtRepaid = rests.any {
+                it.finished && it.startStreamAbs > lastReduced.endStreamAbs &&
+                    it.restLikeMinutes >= 540 + debt
+            }
+        }
+        val twoReduced = weekliesAll.size >= 2 &&
+            weekliesAll[weekliesAll.size - 1].restLikeMinutes < 2700 &&
+            weekliesAll[weekliesAll.size - 2].restLikeMinutes < 2700
+
         return Stats(
             weekDrivingMin = weekDriving,
             prevWeekDrivingMin = prevWeekDriving,
@@ -488,7 +556,13 @@ object CardAnalytics {
             lastDayKey = lastKey,
             shiftStartMinOfDay = shiftStartMin,
             shiftStartEpochMin = shiftStartEpoch,
-            shiftDutyElapsedMin = shiftDuty
+            shiftDutyElapsedMin = shiftDuty,
+            weekly144DeadlineEpochMin = w144Deadline,
+            weekly144LeftMin = w144Left,
+            weeklyDebtMin = debtMin,
+            weeklyDebtDeadlineKey = debtDeadline,
+            weeklyDebtRepaid = debtRepaid,
+            twoReducedWeekliesInRow = twoReduced
         )
     }
 }

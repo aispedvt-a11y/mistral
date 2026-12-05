@@ -26,6 +26,8 @@ object CardParser {
     /** EF Places: записи про завантаження/розвантаження/кордони (Gen2 — 0506, альтернативний — 050b). */
     const val FID_PLACES = 0x0506
     const val FID_PLACES_ALT = 0x050b
+    /** EF 0523 CardBorderCrossings (G2v2): автоматичні перетини кордонів з GNSS. */
+    const val FID_BORDER_CROSSINGS = 0x0523
 
     data class DailyActivity(
         val day: Int,
@@ -57,7 +59,22 @@ object CardParser {
         /** Короткий код країни (D, F, PL...). */
         val nation: String,
         val region: Int,
-        val odometerKm: Int
+        val odometerKm: Int,
+        /** GNSS з Gen2-записів (Reg. 2016/799 GeoCoordinates), градуси, або null. */
+        val gnssLat: Double? = null,
+        val gnssLon: Double? = null
+    )
+
+    /** Автоматичне перетинання кордону (EF 0523, Smart Tacho G2v2): [left:1][right:1][time:4][acc:1][lat:3][lon:3][odo:3]. */
+    data class BorderCrossing(
+        val epochSec: Long,
+        /** Код країни ДО перетину. */
+        val nationLeft: String,
+        /** Код країни ПІСЛЯ перетину. */
+        val nationRight: String,
+        val odometerKm: Int,
+        val gnssLat: Double?,
+        val gnssLon: Double?
     )
 
     /** EF 0522 Specific Conditions: 1 = OUT OF SCOPE початок, 2 = кінець, 3 = пором/поїзд початок, 4 = кінець. */
@@ -106,7 +123,8 @@ object CardParser {
         val specificConditions: List<SpecificCondition> = emptyList(),
         val events: List<EventFaultRecord> = emptyList(),
         val faults: List<EventFaultRecord> = emptyList(),
-        val vehicles: List<VehicleUse> = emptyList()
+        val vehicles: List<VehicleUse> = emptyList(),
+        val borderCrossings: List<BorderCrossing> = emptyList()
     ) {
         val fullName: String?
             get() = listOfNotNull(holderFirstNames, holderSurname)
@@ -244,6 +262,7 @@ object CardParser {
         val events = parseEventFaults(data, kind = 0)
         val faults = parseEventFaults(data, kind = 1)
         val vehicles = parseVehicles(data)
+        val borderCrossings = parseBorderCrossings(data)
 
         if (lastDownload == null && dailies.isNotEmpty()) {
             // Немає EF 050e — беремо дату найсвіжішого денного запису.
@@ -255,7 +274,7 @@ object CardParser {
         }
         return CardInfo(
             surname, firstNames, authority, lastDownload, dailies, files.size, places,
-            specificConditions, events, faults, vehicles
+            specificConditions, events, faults, vehicles, borderCrossings
         )
     }
 
@@ -281,7 +300,7 @@ object CardParser {
         val recs = ArrayList<PlaceRecord>()
         var i = 2
         while (i + 21 <= block.size) {
-            val rec = decodePlace(block, i)
+            val rec = decodePlace(block, i, gen2 = true)
             if (rec != null) recs.add(rec)
             i += 21
         }
@@ -293,24 +312,77 @@ object CardParser {
         val recs = ArrayList<PlaceRecord>()
         var i = 4
         while (i + 10 <= block.size) {
-            val rec = decodePlace(block, i)
+            val rec = decodePlace(block, i, gen2 = false)
             if (rec != null) recs.add(rec)
             i += 10
         }
         return recs
     }
 
-    private fun decodePlace(block: ByteArray, i: Int): PlaceRecord? {
+    private fun decodePlace(block: ByteArray, i: Int, gen2: Boolean): PlaceRecord? {
         val ts = u32(block, i)
         val et = (block[i + 4].toInt() and 0xFF)
         val nat = (block[i + 5].toInt() and 0xFF)
         val reg = (block[i + 6].toInt() and 0xFF)
-        val odo = (((block[i + 7].toLong() and 0xFF) shl 16) or
-            ((block[i + 8].toLong() and 0xFF) shl 8) or
-            (block[i + 9].toLong() and 0xFF)).toInt()
+        val odo = be24(block, i + 7)
+        var lat: Double? = null
+        var lon: Double? = null
+        if (gen2 && i + 21 <= block.size) {
+            // GeoCoordinates у PlaceAuthRecord Gen2: offset +15..+20 (lat:3, lon:3)
+            lat = decodeGeoCoord(be24(block, i + 15))
+            lon = decodeGeoCoord(be24(block, i + 18))
+        }
         val valid = ts in 946684800L..(System.currentTimeMillis() / 1000 + 172800L) &&
             et <= 3 && odo in 0..999999 && nat != 0
-        return if (valid) PlaceRecord(ts, et, nat, nationNames[nat] ?: "", reg, odo) else null
+        return if (valid) PlaceRecord(ts, et, nat, nationNames[nat] ?: "", reg, odo, lat, lon) else null
+    }
+
+    /** Signed 24-біт у 1/1000 градуса (Reg. 2016/799 GNSS) → градуси.
+     *  Масштаб перевірено на реальній картці: 52.203N 9.519E, 51.023N 16.552E тощо — збігається з маршрутом. */
+    private fun decodeGeoCoord(raw3: Int): Double? {
+        if (raw3 == 0x7FFFFF || raw3 == 0xFFFFFF || raw3 == 0) return null
+        val signed = if (raw3 and 0x800000 != 0) raw3 - 0x1000000 else raw3
+        val deg = signed / 1000.0
+        return if (deg < -180.0 || deg > 180.0) null else deg
+    }
+
+    /**
+     * EF 0523 CardBorderCrossings (G2v2): заголовок 2 Б + записи по 17 Б (16 Б — рідкісний варіант).
+     * Зберігає всі перетини з реальними даними; на Gen1/G2v1 картках файлу нема — повертає порожньо.
+     */
+    private fun parseBorderCrossings(data: ByteArray): List<BorderCrossing> {
+        val blocks = collectTlvBlocks(data, setOf(FID_BORDER_CROSSINGS))
+        if (blocks.isEmpty()) return emptyList()
+        val limit = System.currentTimeMillis() / 1000 + 172800L
+        val out = ArrayList<BorderCrossing>()
+        for ((_, payload) in blocks) {
+            if (payload.size < 18) continue
+            val body = payload.size - 2
+            val recLen = when {
+                body % 17 == 0 -> 17
+                body % 16 == 0 -> 16
+                else -> continue
+            }
+            var i = 2
+            while (i + recLen <= payload.size) {
+                val natL = (payload[i].toInt() and 0xFF)
+                val natR = (payload[i + 1].toInt() and 0xFF)
+                val ts = u32(payload, i + 2)
+                val lat = decodeGeoCoord(be24(payload, i + 7))
+                val lon = decodeGeoCoord(be24(payload, i + 10))
+                val odo = be24(payload, i + 13)
+                if (natL > 0 && natR > 0 && ts >= 1546300800L && ts <= limit) {
+                    out.add(
+                        BorderCrossing(
+                            ts, nationNames[natL] ?: "$natL", nationNames[natR] ?: "$natR",
+                            if (odo <= 999999) odo else 0, lat, lon
+                        )
+                    )
+                }
+                i += recLen
+            }
+        }
+        return out.sortedBy { it.epochSec }
     }
 
     /** Збирає блоки EF Places з TLV-потоку: (чи Gen2, payload). */
