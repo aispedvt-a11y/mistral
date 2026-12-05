@@ -10,13 +10,57 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Зберігає зчитані дані картки (payload DDP-передачі) у файл .ddd. */
+/**
+ * Зберігає зчитані дані картки (payload DDP-передачі) у файл .ddd
+ * з офіційним європейським найменуванням:
+ *   C_YYYYMMDD_HHMM_SURNAME_CARDNUM.DDD
+ * Прізвище транслітерується кирилиця→латиниця, не-[A-Z0-9] символи викидаються.
+ */
 object DddExporter {
 
-    suspend fun save(context: Context, content: ByteArray, cardNumber: String? = null): String {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeNo = cardNumber?.filter { it.isLetterOrDigit() }?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
-        val fileName = if (safeNo != null) "D_${safeNo}_$stamp.ddd" else "driver_card_$stamp.ddd"
+    private val cyrToLat = mapOf(
+        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "h", 'ґ' to "g", 'д' to "d", 'е' to "e",
+        'є' to "ie", 'ж' to "zh", 'з' to "z", 'и' to "y", 'і' to "i", 'ї' to "i", 'й' to "i",
+        'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r",
+        'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "kh", 'ц' to "ts", 'ч' to "ch",
+        'ш' to "sh", 'щ' to "shch", 'ь' to "", 'ю' to "iu", 'я' to "ia",
+        'ы' to "y", 'э' to "e", 'ъ' to "", 'ё' to "e"
+    )
+
+    /** Прізвище → великими латиницями (наприклад, «Ковальчук» → KOVALCHUK). */
+    fun transliterate(s: String): String {
+        val sb = StringBuilder()
+        for (ch in s.lowercase(Locale.US)) {
+            when {
+                cyrToLat.containsKey(ch) -> sb.append(cyrToLat[ch])
+                ch in 'a'..'z' || ch in '0'..'9' -> sb.append(ch)
+                else -> {}
+            }
+        }
+        return sb.toString().uppercase(Locale.US).take(20)
+    }
+
+    /** Офіційне ім'я файлу: C_YYYYMMDD_HHMM_SURNAME_CARDNUM.DDD. */
+    fun officialFileName(cardNumber: String?, surname: String?, at: Date = Date()): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(at)
+        val sur = surname?.let { transliterate(it) }?.takeIf { it.isNotBlank() }
+        val no = cardNumber
+            ?.filter { it.isLetterOrDigit() }
+            ?.uppercase(Locale.US)
+            ?.takeIf { it.isNotEmpty() }
+        return if (sur != null && no != null) "C_${stamp}_${sur}_${no}.ddd"
+        else if (no != null) "C_${stamp}_X_${no}.ddd"
+        else if (sur != null) "C_${stamp}_${sur}.ddd"
+        else "driver_card_$stamp.ddd"
+    }
+
+    suspend fun save(
+        context: Context,
+        content: ByteArray,
+        cardNumber: String? = null,
+        surname: String? = null
+    ): String {
+        val fileName = officialFileName(cardNumber, surname)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {

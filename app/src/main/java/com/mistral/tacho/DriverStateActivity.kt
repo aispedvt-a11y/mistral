@@ -26,6 +26,7 @@ import com.mistral.tacho.tacho.CardParser
 import com.mistral.tacho.tacho.LiveReader
 import com.mistral.tacho.tacho.Uds
 import com.mistral.tacho.tacho.Regulation
+import com.mistral.tacho.export.DddExporter
 import com.mistral.tacho.ui.BarGaugeView
 import com.mistral.tacho.ui.CalendarGridView
 import com.mistral.tacho.ui.RingGaugeView
@@ -190,6 +191,29 @@ class DriverStateActivity : AppCompatActivity() {
         }
     }
 
+    /** Експорт сирої .ddd у Downloads з офіційним іменем C_YYYYMMDD_HHMM_SURNAME_CARDNUM.DDD. */
+    private fun exportDdd() {
+        lifecycleScope.launch {
+            try {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    CardStore.rawBytes(applicationContext)
+                }
+                if (bytes == null) {
+                    logLine("Немає збереженої .ddd — спершу зчитай або імпортуй картку")
+                    return@launch
+                }
+                val cardNo = CardParser.extractCardNumber(bytes)
+                val surname = CardStore.info?.holderSurname
+                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    DddExporter.save(applicationContext, bytes, cardNo, surname)
+                }
+                logLine("Збережено: $path (${bytes.size} Б)")
+            } catch (e: Exception) {
+                logLine("Помилка збереження .ddd: ${e.message}")
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -321,6 +345,7 @@ class DriverStateActivity : AppCompatActivity() {
         findViewById<Button>(R.id.importButton).setOnClickListener {
             importLauncher.launch(arrayOf("*/*"))
         }
+        findViewById<Button>(R.id.exportButton).setOnClickListener { exportDdd() }
         refreshButton.setOnClickListener { refresh() }
 
         if (deviceAddress == null) {

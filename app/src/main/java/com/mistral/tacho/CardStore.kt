@@ -56,6 +56,16 @@ object CardStore {
         }
     }
 
+    /** Сирі байти останньої повної картки (.ddd) — для експорту. */
+    fun rawBytes(context: Context): ByteArray? {
+        return try {
+            val f = File(context.filesDir, FILE_NAME)
+            if (f.exists() && f.length() > 0) f.readBytes() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Відновити картку з диска при відкритті вкладки. */
     fun load(context: Context) {
         try {

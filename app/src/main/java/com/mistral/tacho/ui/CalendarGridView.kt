@@ -138,16 +138,19 @@ class CalendarGridView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            val cellW = width / 7f
-            val col = (event.x / cellW).toInt().coerceIn(0, 6)
-            val row = ((event.y - headerH) / cellH).toInt()
-            if (row >= 0) {
-                val day = row * 7 + col - firstOffset + 1
-                if (day in 1..daysInMonth) {
-                    onDayClick?.invoke(day)
-                    performClick()
-                    return true
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> return true
+            MotionEvent.ACTION_UP -> {
+                val cellW = width / 7f
+                val col = (event.x / cellW).toInt().coerceIn(0, 6)
+                val row = ((event.y - headerH) / cellH).toInt()
+                if (row >= 0) {
+                    val day = row * 7 + col - firstOffset + 1
+                    if (day in 1..daysInMonth) {
+                        onDayClick?.invoke(day)
+                        performClick()
+                        return true
+                    }
                 }
             }
         }
