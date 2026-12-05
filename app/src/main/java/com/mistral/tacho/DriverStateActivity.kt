@@ -753,6 +753,7 @@ class DriverStateActivity : AppCompatActivity() {
                 val cbg = android.graphics.drawable.GradientDrawable()
                 cbg.setColor(colorOf(R.color.ds_card))
                 cbg.cornerRadius = dp(10).toFloat()
+                cbg.setStroke(dp(1), colorOf(R.color.ds_track))
                 card.background = cbg
                 card.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -828,6 +829,7 @@ class DriverStateActivity : AppCompatActivity() {
             val bg = android.graphics.drawable.GradientDrawable()
             bg.setColor(colorOf(R.color.ds_card))
             bg.cornerRadius = dp(10).toFloat()
+        bg.setStroke(dp(1), colorOf(R.color.ds_track))
             card.background = bg
             card.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -886,6 +888,7 @@ class DriverStateActivity : AppCompatActivity() {
         val bg = android.graphics.drawable.GradientDrawable()
         bg.setColor(colorOf(R.color.ds_card))
         bg.cornerRadius = dp(10).toFloat()
+        bg.setStroke(dp(1), colorOf(R.color.ds_track))
         card.background = bg
         card.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1026,100 +1029,156 @@ class DriverStateActivity : AppCompatActivity() {
         val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
         val tens = CardAnalytics.shifts(dailies).filter { it.drivingMinutes > 540 && it.endDayKey > lastWeeklyKey }
 
-        addHeader(weeklyList, "\uD83D\uDD52 ЛІМІТ 6×24 ГОД ДО ТИЖНЕВОГО ВІДПОЧИНКУ")
+        // --- 144h: картка з заголовком-рядком (еталон WeeklyScreen) ---
+        val c144 = borderedCard()
         val l144 = stats.weekly144LeftMin
         if (l144 == null) {
-            addRow(weeklyList, "• тижневий відпочинок не знайдено в даних картки", R.color.ds_text_dim, false, 13f)
+            addRow(c144, "Тижневий відпочинок не знайдено в даних картки", R.color.ds_text_dim, false, 13f)
         } else {
+            val col144 = if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_text
+            val headRow = LinearLayout(this)
+            headRow.orientation = LinearLayout.HORIZONTAL
+            headRow.gravity = android.view.Gravity.CENTER_VERTICAL
+            val headL = TextView(this)
+            headL.text = "Ліміт 6 × 24 год (144 год)"
+            headL.setTextColor(colorOf(R.color.ds_text_dim))
+            headL.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            headL.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            headL.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            headRow.addView(headL)
+            val headR = TextView(this)
+            headR.text = when {
+                l144 < 0 -> "прострочено ${Regulation.hm(-l144)}"
+                else -> "ще ${Regulation.hm(l144)}"
+            }
+            headR.setTextColor(colorOf(col144))
+            headR.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            headR.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            headR.fontFeatureSettings = "tnum"
+            headRow.addView(headR)
+            c144.addView(headRow)
+            if (l144 < 0) {
+                addRow(c144, "⚠ тижневий відпочинок мав початися!", R.color.ds_red, true, 13f)
+            }
             val bar144 = BarGaugeView(this)
             bar144.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(10)
-            )
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
+            ).apply { setMargins(0, dp(8), 0, 0) }
             bar144.max = 8640
             bar144.value = (8640 - l144).coerceIn(0, 8640)
             bar144.fillColor = colorOf(
-                if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_blue
+                if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_accent
             )
-            weeklyList.addView(bar144)
-            addRow(
-                weeklyList,
-                when {
-                    l144 < 0 -> "⚠ прострочено на ${Regulation.hm(-l144)} — тижневий відпочинок мав початися!"
-                    l144 <= 480 -> "лишилось ${Regulation.hm(l144)} — плануй тижневий уже зараз"
-                    else -> "лишилось ${Regulation.hm(l144)} з 144 год"
-                },
-                if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_text,
-                l144 < 0, 13f
-            )
+            c144.addView(bar144)
             stats.weekly144DeadlineEpochMin?.let { dl ->
                 val c = java.util.Calendar.getInstance()
                 c.timeInMillis = dl * 60000L
                 val t = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(c.time)
-                addRow(weeklyList, "почати тижневий відпочинок не пізніше $t", R.color.ds_text_dim, false, 12f)
+                addRow(c144, "Почати тижневий відпочинок не пізніше $t", R.color.ds_text_dim, false, 11f)
             }
         }
+        weeklyList.addView(c144)
+
+        // --- Дев'ятки + десятки: одна картка з роздільником (еталон) ---
+        val cPips = borderedCard()
+        addHeader(cPips, "Дев'ятки циклу (відпочинки 9:00–10:59)")
+        cPips.addView(pipsRow(nines.size, 3, R.color.ds_amber, "${nines.size} з 3 використано"))
+        if (nines.size >= 3) {
+            addRow(cPips, "⚠ Ліміт 3/3 вичерпано — до тижневого лише повні 11:00 (або 3+9)", R.color.ds_red, true, 11f)
+        }
         if (stats.twoReducedWeekliesInRow) {
-            addRow(weeklyList, "⚠ два скорочені тижневі підряд — заборонено (ст. 8.7): потрібен повний 45:00", R.color.ds_red, true, 13f)
+            addRow(cPips, "⚠ два скорочені тижневі підряд — заборонено (ст. 8.7): потрібен повний 45:00", R.color.ds_red, true, 11f)
         }
         if ((stats.weeklyDebtMin ?: 0) > 0 && !stats.weeklyDebtRepaid) {
             val dlKey = stats.weeklyDebtDeadlineKey
-            addRow(weeklyList, "Борг за останнім скороченим тижневим: ${Regulation.hm(stats.weeklyDebtMin!!)}" +
+            addRow(cPips, "Борг за останнім скороченим тижневим: ${Regulation.hm(stats.weeklyDebtMin!!)}" +
                 (if (dlKey != null) " — віддати до ~${weeklyDate(dlKey)}" else ""),
-                R.color.ds_amber, false, 13f)
+                R.color.ds_amber, false, 12f)
         }
+        val div = View(this)
+        div.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+        ).apply { setMargins(0, dp(10), 0, dp(10)) }
+        div.setBackgroundColor(colorOf(R.color.ds_track))
+        cPips.addView(div)
+        addHeader(cPips, "Десятки тижня (їзд понад 9:00)")
+        cPips.addView(pipsRow(tens.size, 2, R.color.ds_orange, "${tens.size} з 2 цього тижня"))
+        weeklyList.addView(cPips)
 
-        addHeader(weeklyList, "\uD83D\uDE9B ДЕВ'ЯТКИ ЦИКЛУ — відпочинки 9:00–10:59 між тижневими")
-        weeklyList.addView(pipsRow(nines.size, 3, R.color.ds_green, "${nines.size} з 3 використано"))
-        if (nines.size >= 3) {
-            addRow(weeklyList, "⚠ Ліміт 3 вичерпано — до тижневого лише повні 11:00!", R.color.ds_red, true, 13f)
-        }
-
-        addHeader(weeklyList, "\u23F1 ДЕСЯТКИ ЦИКЛУ — дні з їздою понад 9:00 (макс 2/тиждень)")
-        weeklyList.addView(pipsRow(tens.size, 2, R.color.ds_green, "${tens.size} з 2 використано"))
-
+        // --- Тижневі відпочинки ---
         addHeader(weeklyList, "\uD83D\uDECF ТИЖНЕВІ ВІДПОЧИНКИ — ціль 45:00")
         if (weeklies.isEmpty()) {
-            addRow(weeklyList, "• не знайдено — потрібно ≥ 24:00 підряд", R.color.ds_text_dim)
+            val empty = borderedCard()
+            addRow(empty, "Завершених тижневих відпочинків ≥ 24:00 не знайдено.", R.color.ds_text_dim, false, 12f)
+            weeklyList.addView(empty)
         }
         for (w in weeklies.takeLast(6).asReversed()) {
             weeklyList.addView(weeklyRestCard(w, entries))
         }
 
-        if (nines.isNotEmpty()) {
-            addHeader(weeklyList, "ДНІ З ДЕВ'ЯТКАМИ (тап → лог дня)")
-            for (r in nines.asReversed()) {
-                weeklyList.addView(dayLinkRow(r.key, "\uD83D\uDECF ${weeklyDate(r.key)} — відпочинок ${Regulation.hm(r.minutes)}", R.color.ds_amber))
+        // --- Дні-посилання: одна картка з розділювачами (еталон) ---
+        val links = nines.map { Pair(it.key, Triple("\uD83D\uDECF ${weeklyDate(it.key)} · дев'ятка ${Regulation.hm(it.minutes)}", R.color.ds_amber, it.key)) } +
+            tens.map { Pair(it.endDayKey, Triple("\u23F1 ${weeklyDate(it.endDayKey)} · десятка їзда ${Regulation.hm(it.drivingMinutes)}", R.color.ds_orange, it.endDayKey)) }
+        if (links.isNotEmpty()) {
+            val linksCard = borderedCard()
+            links.forEachIndexed { idx, (_, meta) ->
+                val (text, colRes, dayKey) = meta
+                if (idx > 0) {
+                    val d = View(this)
+                    d.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                    )
+                    d.setBackgroundColor(colorOf(R.color.ds_track))
+                    linksCard.addView(d)
+                }
+                linksCard.addView(dayLinkRow(dayKey, text, colRes))
             }
-        }
-        if (tens.isNotEmpty()) {
-            addHeader(weeklyList, "ДНІ З ДЕСЯТКАМИ (тап → лог дня)")
-            for (dd in tens.asReversed()) {
-                weeklyList.addView(dayLinkRow(dd.endDayKey, "\u23F1 ${weeklyDate(dd.endDayKey)} — зміна з їздою ${Regulation.hm(dd.drivingMinutes)}", R.color.ds_orange))
-            }
+            weeklyList.addView(linksCard)
         }
         addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
             R.color.ds_text_dim, false, 11f)
     }
 
-    /** Рядок-«піпси»: заповнені/порожні кружечки + підпис. */
+    /** Картка з обводкою (еталон: bg #151C24 + border rgba(242,245,247,0.09), radius 12). */
+    private fun borderedCard(): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(12), dp(10), dp(12), dp(10))
+        card.background = ContextCompat.getDrawable(this, R.drawable.bg_card_bordered)
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(4), 0, dp(4)) }
+        return card
+    }
+
+    /** Рядок-«піпси»: заповнені/порожні кола 14dp (еталон WeeklyScreen.PipsRow) + підпис праворуч. */
     private fun pipsRow(used: Int, max: Int, colorRes: Int, caption: String): View {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        row.setPadding(0, dp(2), 0, dp(2))
+        row.setPadding(0, dp(4), 0, dp(4))
+        row.gravity = android.view.Gravity.CENTER_VERTICAL
         for (i in 0 until max) {
-            val tv = TextView(this)
-            tv.text = if (i < used) "●" else "○"
-            tv.setTextColor(colorOf(if (i < used) colorRes else R.color.ds_track))
-            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 26f)
-            tv.setPadding(0, 0, dp(6), 0)
-            row.addView(tv)
+            val pip = View(this)
+            val filled = i < used
+            val d = android.graphics.drawable.GradientDrawable()
+            d.shape = android.graphics.drawable.GradientDrawable.OVAL
+            d.setColor(if (filled) colorOf(colorRes) else android.graphics.Color.TRANSPARENT)
+            d.setStroke(dp(2), colorOf(if (filled) colorRes else R.color.ds_track))
+            pip.background = d
+            pip.layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+            row.addView(pip)
         }
         val cap = TextView(this)
         cap.text = caption
         cap.setTextColor(colorOf(R.color.ds_text))
-        cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
         cap.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        cap.gravity = android.view.Gravity.CENTER_VERTICAL
+        cap.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
+        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        cap.layoutParams = lp
         row.addView(cap)
         return row
     }
@@ -1132,6 +1191,7 @@ class DriverStateActivity : AppCompatActivity() {
         val bg = android.graphics.drawable.GradientDrawable()
         bg.setColor(colorOf(R.color.ds_card))
         bg.cornerRadius = dp(10).toFloat()
+        bg.setStroke(dp(1), colorOf(R.color.ds_track))
         card.background = bg
         card.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1140,13 +1200,23 @@ class DriverStateActivity : AppCompatActivity() {
 
         val full = w.restLikeMinutes >= 2700
         val col = if (full) R.color.ds_green else R.color.ds_amber
+        val titleRow = LinearLayout(this)
+        titleRow.orientation = LinearLayout.HORIZONTAL
+        titleRow.gravity = android.view.Gravity.CENTER_VERTICAL
         val title = TextView(this)
-        title.text = "${weeklyDate(w.key)} — " +
-            (if (full) "ПОВНИЙ " else "СКОРОЧЕНИЙ ") + Regulation.hm(w.restLikeMinutes)
+        title.text = "${weeklyDate(w.key)} · " +
+            (if (full) "Повний " else "Скорочений ") + Regulation.hm(w.restLikeMinutes)
         title.setTextColor(colorOf(col))
-        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        card.addView(title)
+        title.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        titleRow.addView(title)
+        val chev = TextView(this)
+        chev.text = "›"
+        chev.setTextColor(colorOf(R.color.ds_text_dim))
+        chev.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+        titleRow.addView(chev)
+        card.addView(titleRow)
 
         val bar = BarGaugeView(this)
         bar.layoutParams = LinearLayout.LayoutParams(
@@ -2092,17 +2162,18 @@ class DriverStateActivity : AppCompatActivity() {
         heroCountdownText.setTextColor(
             colorOf(if (st.countdownAlert) R.color.ds_red else R.color.ds_text)
         )
-        heroCard.backgroundTintList = ColorStateList.valueOf(
+        // Тоновий фон + обводка стану (еталон GlanceScreen: green/amber/red/blue soft + border).
+        heroCard.setBackgroundResource(
             when {
-                st.countdownAlert -> 0x40F87171
+                st.countdownAlert -> R.drawable.bg_hero_red
                 st.mode == Regulation.Mode.DRIVING -> when {
-                    (st.continuousLeftMin ?: 999) <= 10 -> 0x40F87171
-                    (st.continuousLeftMin ?: 999) <= 30 -> 0x40FBBF24
-                    else -> 0x4034D399
+                    (st.continuousLeftMin ?: 999) <= 10 -> R.drawable.bg_hero_red
+                    (st.continuousLeftMin ?: 999) <= 30 -> R.drawable.bg_hero_amber
+                    else -> R.drawable.bg_hero_green
                 }
-                st.mode == Regulation.Mode.PAUSE -> 0x4060A5FA
-                st.mode == Regulation.Mode.REST -> 0x3360A5FA
-                else -> 0x00000000
+                st.mode == Regulation.Mode.PAUSE -> R.drawable.bg_hero_blue
+                st.mode == Regulation.Mode.REST -> R.drawable.bg_hero_blue
+                else -> R.drawable.bg_card
             }
         )
         heroCountdownLabel.text = when (st.mode) {
