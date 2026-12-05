@@ -832,7 +832,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val entries = CardAnalytics.restEntries(dailies)
         val locals = CardAnalytics.localDays(dailies)
-        val weeklies = entries.filter { it.finished && it.restLikeMinutes >= 1440 }
+        val weeklies = entries.filter { it.finished && !it.longPause && it.restLikeMinutes >= 1440 }
         val lastWeeklyKey = weeklies.lastOrNull()?.key ?: 0
         val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
         val tens = locals.filter { it.key > lastWeeklyKey && it.drivingMinutes > 540 }
@@ -1090,6 +1090,27 @@ class DriverStateActivity : AppCompatActivity() {
             val wk = mondayKeyOf(d.key)
             if (d.drivingMinutes > 540) weekTens[wk] = (weekTens[wk] ?: 0) + 1
         }
+
+        // Країна початку відпочинку != країна кінця: переїзд за відпочинок має бути вписаний вручну.
+        val borderWarning = HashMap<Int, String>()
+        val places = CardStore.info?.places.orEmpty().sortedBy { it.entryEpochSec }
+        var lastClosed: CardParser.PlaceRecord? = null
+        val cal = java.util.Calendar.getInstance()
+        for (pl in places) {
+            if (pl.entryType == 1) {
+                lastClosed = pl
+            } else if (pl.entryType == 0) {
+                val prev = lastClosed
+                if (prev != null && prev.nation.isNotBlank() && pl.nation.isNotBlank() && prev.nation != pl.nation) {
+                    cal.timeInMillis = pl.entryEpochSec * 1000
+                    val k = cal.get(java.util.Calendar.YEAR) * 10000 +
+                        (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+                        cal.get(java.util.Calendar.DAY_OF_MONTH)
+                    borderWarning[k] = "${prev.nation} → ${pl.nation}"
+                }
+                lastClosed = null
+            }
+        }
         val out = ArrayList<DayAnalysis>()
         for (d in locals) {
             val chk = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0)
@@ -1099,6 +1120,8 @@ class DriverStateActivity : AppCompatActivity() {
             for (r in restByEnd[d.key].orEmpty()) {
                 // Порівнюємо rest+«невідомо»: хвилини без карти вночі — це стоянка, а не порушення.
                 when {
+                    r.longPause ->
+                        issues.add(R.color.ds_blue to "\uD83D\uDECC \u0442\u0440\u0438\u0432\u0430\u043b\u0430 \u043f\u0435\u0440\u0435\u0440\u0432\u0430 ${r.restLikeMinutes / 1440} \u0434\u0456\u0431 (\u043a\u0430\u0440\u0442\u0430 \u043f\u043e\u0437\u0430 \u0442\u0430\u0445\u043e\u0433\u0440\u0430\u0444\u043e\u043c) \u2014 \u044f\u043a\u0449\u043e \u0431\u0443\u043b\u0438 \u0440\u0443\u0445 \u0430\u0431\u043e \u0440\u043e\u0431\u043e\u0442\u0430, \u043c\u0430\u0454 \u0431\u0443\u0442\u0438 \u0440\u0443\u0447\u043d\u0438\u0439 \u0432\u043f\u0438\u0441")
                     r.restLikeMinutes in 540..659 -> {
                         issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.restLikeMinutes)} (дев'ятка)")
                         markers.add(colorOf(R.color.ds_amber))
@@ -1111,6 +1134,13 @@ class DriverStateActivity : AppCompatActivity() {
                 if (r.restLikeMinutes >= 1440) markers.add(colorOf(R.color.ds_blue))
             }
             if (d.drivingMinutes > 540) markers.add(colorOf(R.color.ds_orange))
+            borderWarning[d.key]?.let { cross ->
+                issues.add(
+                    R.color.ds_amber to
+                        "⚠ за відпочинок змінилась країна: $cross — якщо переїзд не вписаний вручну, це порушення"
+                )
+                markers.add(colorOf(R.color.ds_amber))
+            }
             val hasRed = issues.any { it.first == R.color.ds_red }
             val hasAmber = issues.any { it.first == R.color.ds_amber }
             val nineRows = issues.filter { it.second.contains("дев'ятка") }

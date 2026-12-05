@@ -57,7 +57,9 @@ object CardAnalytics {
         val minutes: Int,
         val restLikeMinutes: Int,
         /** Відпочинок завершився: після нього є реальна активність у даних. */
-        val finished: Boolean
+        val finished: Boolean,
+        /** Довга пауза без карти (>3 діб): відпустка/відгул з ручним вписом — не тижневий відпочинок. */
+        val longPause: Boolean = false
     )
 
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
@@ -208,11 +210,11 @@ object CardAnalytics {
 
         fun closeRun(absEnd: Long, finished: Boolean) {
             val len = (absEnd - runStart).toInt()
-            if (len >= 180 && len <= 3 * 1440) {
+            if (len >= 180) {
                 rests.add(
                     RestEntry(
                         keyOfEpochDay(Math.floorDiv(absEnd - 1, 1440L)),
-                        realRest, len, finished
+                        realRest, len, finished, len > 3 * 1440
                     )
                 )
             }

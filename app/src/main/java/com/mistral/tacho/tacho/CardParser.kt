@@ -38,7 +38,9 @@ object CardParser {
         /** Пробіг за день, км (з EF 0504). */
         val distanceKm: Int,
         /** 1440 хвилин: 0 відпочинок, 1 доступний, 2 робота, 3 водіння, -1 немає даних. */
-        val timeline: IntArray
+        val timeline: IntArray,
+        /** Хвилини без карти з явними словами-змінами активності = слід ручного впису. */
+        val manualMinutes: Int = 0
     )
 
     /**
@@ -357,6 +359,8 @@ object CardParser {
         var prevMinute = 0
         var prevType = 0
         var prevNoCard = false
+        var prevIsChange = false
+        var manual = 0
         for (w in 0 until wordCount) {
             val v = be16(buf, offset + w * 2)
             // Біт 13: 1 = картка не була вставлена, дані за цей період невідомі (ст. 8)
@@ -371,17 +375,28 @@ object CardParser {
                 continue
             }
             var m = if (minute < prevMinute) prevMinute else minute
-            val value = if (prevNoCard) -1 else prevType
+            // Хвилини без картки, обмежені словами-змінами (не початковим статусом дня),
+            // — це внесені вручну дані, а не «невідомо».
+            val value = when {
+                !prevNoCard -> prevType
+                prevIsChange -> { manual += (m - prevMinute).coerceAtLeast(0); prevType }
+                else -> -1
+            }
             while (prevMinute < m) {
                 if (prevMinute in 0..1439) timeline[prevMinute] = value
                 prevMinute++
             }
             prevType = type
             prevNoCard = noCard
+            prevIsChange = true
         }
         // Остання зміна діє до півночі.
         var m = prevMinute
-        val tailValue = if (prevNoCard) -1 else prevType
+        val tailValue = when {
+            !prevNoCard -> prevType
+            prevIsChange -> { manual += (1440 - prevMinute).coerceAtLeast(0); prevType }
+            else -> -1
+        }
         while (m < 1440) {
             if (timeline[m] == -1) timeline[m] = tailValue
             m++
@@ -400,7 +415,8 @@ object CardParser {
             workMinutes = work,
             restMinutes = rest,
             distanceKm = distanceKm,
-            timeline = timeline
+            timeline = timeline,
+            manualMinutes = manual
         )
     }
 
