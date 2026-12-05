@@ -90,7 +90,16 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var ringContinuous: RingGaugeView
     private lateinit var ringDaily: RingGaugeView
     private lateinit var ringWeekly: RingGaugeView
-    private lateinit var barTwoWeek: BarGaugeView
+    private lateinit var ringTwoWeek: RingGaugeView
+    private lateinit var shiftElapsedText: TextView
+    private lateinit var shiftSinceText: TextView
+    private lateinit var week144LeftText: TextView
+    private lateinit var week144StopText: TextView
+    private lateinit var bar144: BarGaugeView
+    private lateinit var splitNoteText: TextView
+    private lateinit var workNoPauseValue: TextView
+    private lateinit var weekWorkValue: TextView
+    private lateinit var nightWorkValue: TextView
     private lateinit var shiftUntilText: TextView
     private lateinit var shiftUntilHintText: TextView
     private lateinit var reducedRestsLeftText: TextView
@@ -252,7 +261,16 @@ class DriverStateActivity : AppCompatActivity() {
         ringContinuous = findViewById(R.id.dsRingContinuous)
         ringDaily = findViewById(R.id.dsRingDaily)
         ringWeekly = findViewById(R.id.dsRingWeekly)
-        barTwoWeek = findViewById(R.id.dsBarTwoWeek)
+        ringTwoWeek = findViewById(R.id.dsRingTwoWeek)
+        shiftElapsedText = findViewById(R.id.dsShiftElapsedText)
+        shiftSinceText = findViewById(R.id.dsShiftSinceText)
+        week144LeftText = findViewById(R.id.dsWeek144LeftText)
+        week144StopText = findViewById(R.id.dsWeek144StopText)
+        bar144 = findViewById(R.id.dsBar144)
+        splitNoteText = findViewById(R.id.dsSplitNoteText)
+        workNoPauseValue = findViewById(R.id.dsWorkNoPauseValue)
+        weekWorkValue = findViewById(R.id.dsWeekWorkValue)
+        nightWorkValue = findViewById(R.id.dsNightWorkValue)
         shiftUntilText = findViewById(R.id.dsShiftUntilText)
         shiftUntilHintText = findViewById(R.id.dsShiftUntilHintText)
         reducedRestsLeftText = findViewById(R.id.dsReducedRestsLeftText)
@@ -2368,18 +2386,28 @@ class DriverStateActivity : AppCompatActivity() {
         }
         ringWeekly.label = "ТИЖДЕНЬ 56:00"
 
-        // 4. Два тижні 90:00 (лінійний)
+        // 4. Два тижні 90:00 (кільце)
         val twUsed = st.twoWeekUsedMin
         if (twUsed != null) {
             val twLeft = st.twoWeekLeftMin ?: 0
-            barTwoWeek.max = Regulation.TWO_WEEK
-            barTwoWeek.value = twUsed
-            barTwoWeek.fillColor = colorOf(if (twLeft <= 0) R.color.ds_red else R.color.ds_green)
+            val col = if (twLeft <= 0) R.color.ds_red
+                      else if (twLeft <= 300) R.color.ds_orange
+                      else R.color.ds_green
+            ringTwoWeek.max = Regulation.TWO_WEEK
+            ringTwoWeek.value = twLeft
+            ringTwoWeek.arcColor = colorOf(col)
+            ringTwoWeek.centerText = Regulation.hm(twLeft)
+            ringTwoWeek.centerTextColor = colorOf(col)
+            ringTwoWeek.subText = "з 90:00"
         } else {
-            barTwoWeek.max = Regulation.TWO_WEEK
-            barTwoWeek.value = 0
-            barTwoWeek.fillColor = colorOf(R.color.ds_track)
+            ringTwoWeek.max = Regulation.TWO_WEEK
+            ringTwoWeek.value = 0
+            ringTwoWeek.arcColor = colorOf(R.color.ds_track)
+            ringTwoWeek.centerText = "—"
+            ringTwoWeek.centerTextColor = colorOf(R.color.ds_text_dim)
+            ringTwoWeek.subText = "немає даних"
         }
+        ringTwoWeek.label = "2 ТИЖНІ 90:00"
 
         // --- Відпочинок: компактно на головному, деталі — в «Деталі» ---
         var restMilestones: String? = null
@@ -2558,6 +2586,94 @@ class DriverStateActivity : AppCompatActivity() {
         } else {
             workText.visibility = android.view.View.GONE
         }
+
+        // --- Картка «Зміна 24 год і цикл 144 год» (еталон DetailsScreen) ---
+        val dShiftStart = stats?.shiftStartEpochMin
+        val dShiftDuty = stats?.shiftDutyElapsedMin
+        if (dShiftStart != null && dShiftDuty != null) {
+            fun clockAt(epochMin: Long): String {
+                val sameDay = epochMin * 60000L / 86_400_000L == System.currentTimeMillis() / 86_400_000L
+                val f = if (sameDay) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                else java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+                return f.format(java.util.Date(epochMin * 60000L))
+            }
+            shiftElapsedText.text = Regulation.hm(dShiftDuty)
+            shiftElapsedText.setTextColor(colorOf(if (dShiftDuty > 780) R.color.ds_red else R.color.ds_text))
+            shiftSinceText.text = "з " + clockAt(dShiftStart) + " · 13ч до " + clockAt(dShiftStart + 780)
+        } else {
+            shiftElapsedText.text = if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) "На відпочинку" else "—"
+            shiftElapsedText.setTextColor(colorOf(R.color.ds_text_dim))
+            shiftSinceText.text = ""
+        }
+        val d144 = stats?.weekly144LeftMin
+        if (d144 != null) {
+            val col144 = if (d144 < 0) R.color.ds_red else if (d144 <= 480) R.color.ds_amber else R.color.ds_text
+            week144LeftText.text = when {
+                d144 < 0 -> "прострочено " + Regulation.hm(-d144)
+                else -> Regulation.hm(d144)
+            }
+            week144LeftText.setTextColor(colorOf(col144))
+            week144StopText.text = stats?.weekly144DeadlineEpochMin?.let { dl ->
+                val c = java.util.Calendar.getInstance()
+                c.timeInMillis = dl * 60000L
+                "стоп до " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(c.time)
+            } ?: ""
+            bar144.max = 8640
+            bar144.value = (8640 - d144).coerceIn(0, 8640)
+            bar144.fillColor = colorOf(if (d144 < 0) R.color.ds_red else if (d144 <= 480) R.color.ds_amber else R.color.ds_accent)
+        } else {
+            week144LeftText.text = "—"
+            week144LeftText.setTextColor(colorOf(R.color.ds_text_dim))
+            week144StopText.text = ""
+            bar144.max = 8640
+            bar144.value = 0
+            bar144.fillColor = colorOf(R.color.ds_track)
+        }
+        val dailiesNow = CardStore.info?.dailyActivities
+        val splitDone = dailiesNow?.let {
+            CardAnalytics.restEntries(it).any { e -> e.key == todayKey() && e.minutes in 180..539 && e.longPause }
+        } ?: false
+        splitNoteText.visibility = if (splitDone) android.view.View.VISIBLE else android.view.View.GONE
+        if (splitDone) {
+            splitNoteText.text = "\u2713 Вдень виконано відпочинок \u22653:00 — нічні 9:00 зараховуються як повний 3+9, дев'ятку не списано"
+        }
+
+        // --- Картка «Робочий час (Директива 2002/15/EC)» ---
+        workNoPauseValue.text = if (workMin != null) Regulation.hm(workMin) + " / 6:00" else "—"
+        workNoPauseValue.setTextColor(colorOf(when {
+            workMin == null -> R.color.ds_text_dim
+            workMin >= 360 -> R.color.ds_red
+            workMin >= 300 -> R.color.ds_amber
+            else -> R.color.ds_text
+        }))
+        val wkMonday = mondayKeyOf(todayKey())
+        val weekWorkTotal = dailiesNow
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { CardAnalytics.localDays(it) }
+            ?.filter { it.key in wkMonday..todayKey() }
+            ?.sumOf { it.drivingMinutes + it.workMinutes } ?: 0
+        weekWorkValue.text = if (dailiesNow.isNullOrEmpty()) "—" else Regulation.hm(weekWorkTotal) + " / 60:00"
+        weekWorkValue.setTextColor(colorOf(when {
+            dailiesNow.isNullOrEmpty() -> R.color.ds_text_dim
+            weekWorkTotal > 3600 -> R.color.ds_red
+            weekWorkTotal >= 3240 -> R.color.ds_amber
+            else -> R.color.ds_text
+        }))
+        val nightTotal = dailiesNow
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { CardAnalytics.shifts(it) }
+            ?.filter { it.endDayKey in wkMonday..todayKey() }
+            ?.sumOf { it.nightWorkMin } ?: 0
+        nightWorkValue.text = when {
+            dailiesNow.isNullOrEmpty() -> "—"
+            nightTotal <= 0 -> "Не було"
+            else -> Regulation.hm(nightTotal) + " / 10:00"
+        }
+        nightWorkValue.setTextColor(colorOf(when {
+            dailiesNow.isNullOrEmpty() -> R.color.ds_text_dim
+            nightTotal > 600 -> R.color.ds_red
+            else -> R.color.ds_text
+        }))
         val rrLeft = stats?.reducedRestsUsed?.let { (REDUCED_RESTS_MAX - it).coerceAtLeast(0) }
         if (rrLeft != null) {
             reducedRestsLeftText.text = "${REDUCED_RESTS_MAX - rrLeft}/${REDUCED_RESTS_MAX}"

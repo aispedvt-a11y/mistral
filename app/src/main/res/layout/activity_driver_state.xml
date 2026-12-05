@@ -561,7 +561,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ЗАЛИШОК ЛІМІТІВ"
+                android:text="ЗАЛИШКИ ВОДІННЯ (ЄС 561/2006)"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -575,36 +575,34 @@
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingContinuous"
                     android:layout_width="0dp"
-                    android:layout_height="150dp"
+                    android:layout_height="140dp"
                     android:layout_weight="1" />
 
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingDaily"
                     android:layout_width="0dp"
-                    android:layout_height="150dp"
+                    android:layout_height="140dp"
                     android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
 
                 <com.mistral.tacho.ui.RingGaugeView
                     android:id="@+id/dsRingWeekly"
                     android:layout_width="0dp"
-                    android:layout_height="150dp"
+                    android:layout_height="140dp"
+                    android:layout_weight="1" />
+
+                <com.mistral.tacho.ui.RingGaugeView
+                    android:id="@+id/dsRingTwoWeek"
+                    android:layout_width="0dp"
+                    android:layout_height="140dp"
                     android:layout_weight="1" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="ДВА ТИЖНІ — 90:00"
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <com.mistral.tacho.ui.BarGaugeView
-                android:id="@+id/dsBarTwoWeek"
-                android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:layout_marginTop="6dp" />
 
 
             <TextView
@@ -725,6 +723,212 @@
                 android:text=""
                 android:textColor="@color/ds_text"
                 android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- ЗМІНА 24 ГОД І ЦИКЛ 144 ГОД -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card_bordered"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ЗМІНА 24 ГОД І ЦИКЛ 144 ГОД"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Поточна зміна"
+                        android:textColor="@color/ds_text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/dsShiftElapsedText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:text="—"
+                        android:textColor="@color/ds_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/dsShiftSinceText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:text=""
+                        android:textColor="@color/ds_text_dim"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="До тижневого (144 год)"
+                        android:textColor="@color/ds_text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/dsWeek144LeftText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:text="—"
+                        android:textColor="@color/ds_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/dsWeek144StopText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:text=""
+                        android:textColor="@color/ds_text_dim"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <com.mistral.tacho.ui.BarGaugeView
+                android:id="@+id/dsBar144"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:layout_marginTop="10dp" />
+
+            <TextView
+                android:id="@+id/dsSplitNoteText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"
+                android:text=""
+                android:textColor="@color/ds_green"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- РОБОЧИЙ ЧАС (ДИРЕКТИВА 2002/15/EC) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card_bordered"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="РОБОЧИЙ ЧАС (ДИРЕКТИВА 2002/15/EC)"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Робота без паузи 30 хв (ліміт 6:00)"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/dsWorkNoPauseValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Тижневий робочий час (ліміт 60:00)"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/dsWeekWorkValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/ds_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Нічна робота 00:00–05:00 (ліміт 10:00)"
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/dsNightWorkValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:text="Не було"
+                    android:textColor="@color/ds_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- КАРТКА ВОДІЯ -->
@@ -947,7 +1151,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="ЩО ЦЕ ЗНАЧИТЬ ДЛЯ ВАС ЗАРАЗ"
+                android:text="ВАРІАНТИ ДІЙ ЗАРАЗ"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp"
                 android:textStyle="bold" />

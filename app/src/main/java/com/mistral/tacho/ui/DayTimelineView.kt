@@ -34,8 +34,8 @@ class DayTimelineView @JvmOverloads constructor(
     private val barW = 18f * d
     private val padTop = 8f * d
     private val rowH = 22f * d
-    private var zoomed = false
-    private val pxPerHour: Float get() = (if (zoomed) 16f else 10f) * d
+    private var zoomLevel = 1
+    private val pxPerHour: Float get() = (when (zoomLevel) { 2 -> 16f; 3 -> 24f; else -> 10f }) * d
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF232E3A.toInt()
@@ -60,7 +60,7 @@ class DayTimelineView @JvmOverloads constructor(
 
     init {
         setOnClickListener {
-            zoomed = !zoomed
+            zoomLevel = zoomLevel % 3 + 1
             requestLayout()
             invalidate()
         }
@@ -113,6 +113,12 @@ class DayTimelineView @JvmOverloads constructor(
         super.onDraw(canvas)
         val barX = hourW
         val bottom = contentBottom
+        val zoomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF8FA1B0.toInt()
+            textSize = 11f * sp
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText("$zoomLevel\u00D7", width - 4f * d, padTop + 11f * sp, zoomPaint)
 
         if (rows.isEmpty()) {
             canvas.drawRoundRect(
