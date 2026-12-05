@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="12dp">
 
         <!-- Шапка -->
         <LinearLayout
@@ -134,7 +134,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_alert_red"
-            android:padding="8dp"
+            android:padding="12dp"
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone"
@@ -142,6 +142,7 @@
 
         <!-- HERO: режим + великий відлік -->
         <LinearLayout
+            android:id="@+id/heroCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -268,7 +269,7 @@
                     android:layout_height="wrap_content"
                     android:text=""
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -300,7 +301,7 @@
                     android:layout_height="wrap_content"
                     android:text=""
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -313,7 +314,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="&#128734;"
+                    android:text="&#9889;"
                     android:textSize="22sp" />
 
                 <TextView
@@ -331,7 +332,7 @@
                     android:layout_height="wrap_content"
                     android:text="десятки"
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -362,7 +363,7 @@
                     android:layout_height="wrap_content"
                     android:text="девʼятки"
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -436,7 +437,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="12dp">
 
             <Button
                 android:id="@+id/dsBackToGlanceButton"

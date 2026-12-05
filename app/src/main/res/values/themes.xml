@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Службові кнопки: стримана тон-картка з обводкою, без яскравого синього заливу. -->
+    <style name="DsTonalButton" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:textColor">@color/ds_text</item>
+        <item name="backgroundTint">@color/ds_card_inner</item>
+        <item name="strokeColor">#233040</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
     <style name="Theme.Mistral" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="colorPrimary">@color/ds_accent</item>
         <item name="colorOnPrimary">@color/ds_text</item>
         <item name="colorSurface">@color/ds_card</item>
         <item name="colorOnSurface">@color/ds_text</item>
+        <item name="materialButtonStyle">@style/DsTonalButton</item>
     </style>
 </resources>

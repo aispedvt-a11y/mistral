@@ -82,6 +82,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var restNowText: TextView
     private lateinit var optionsText: TextView
     private lateinit var tasksStatusText: TextView
+    private lateinit var heroCard: LinearLayout
     private lateinit var heroCountdownText: TextView
     private lateinit var heroCountdownLabel: TextView
     private lateinit var heroHintText: TextView
@@ -242,6 +243,7 @@ class DriverStateActivity : AppCompatActivity() {
         restNowText = findViewById(R.id.dsRestNowText)
         optionsText = findViewById(R.id.dsOptionsText)
         tasksStatusText = findViewById(R.id.dsTasksStatusText)
+        heroCard = findViewById(R.id.heroCard)
         heroCountdownText = findViewById(R.id.heroCountdownText)
         heroCountdownLabel = findViewById(R.id.heroCountdownLabel)
         heroHintText = findViewById(R.id.heroHintText)
@@ -1431,10 +1433,10 @@ class DriverStateActivity : AppCompatActivity() {
             val len = end - m
             if (t in 0..3) {
                 val (label, col) = when (t) {
-                    3 -> "\uD83D\uDE9B водіння" to R.color.ds_legend_drive
-                    2 -> "\uD83D\uDD27 робота" to R.color.ds_legend_work
-                    1 -> "\uD83D\uDCCB готовність" to R.color.ds_legend_avail
-                    else -> "\uD83D\uDECF відпочинок" to R.color.ds_legend_rest
+                    3 -> "\uD83D\uDE9B" to R.color.ds_legend_drive
+                    2 -> "\uD83D\uDD27" to R.color.ds_legend_work
+                    1 -> "\uD83D\uDCCB" to R.color.ds_legend_avail
+                    else -> "\uD83D\uDECC" to R.color.ds_legend_rest
                 }
                 out.add(DaySeg(m, end, "$label ${Regulation.hm(len)}", col))
             }
@@ -1691,6 +1693,19 @@ class DriverStateActivity : AppCompatActivity() {
         heroCountdownText.text = st.countdownText
         heroCountdownText.setTextColor(
             colorOf(if (st.countdownAlert) R.color.ds_red else R.color.ds_text)
+        )
+        heroCard.backgroundTintList = ColorStateList.valueOf(
+            when {
+                st.countdownAlert -> 0x40F87171
+                st.mode == Regulation.Mode.DRIVING -> when {
+                    (st.continuousLeftMin ?: 999) <= 10 -> 0x40F87171
+                    (st.continuousLeftMin ?: 999) <= 30 -> 0x40FBBF24
+                    else -> 0x4034D399
+                }
+                st.mode == Regulation.Mode.PAUSE -> 0x4060A5FA
+                st.mode == Regulation.Mode.REST -> 0x3360A5FA
+                else -> 0x00000000
+            }
         )
         heroCountdownLabel.text = when (st.mode) {
             Regulation.Mode.DRIVING -> "до обов'язкової перерви 45 хв"

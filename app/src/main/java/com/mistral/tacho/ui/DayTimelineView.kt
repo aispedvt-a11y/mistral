@@ -8,11 +8,11 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * Вертикальний граф дня в стилі роздруківки тахографа: час іде зверху вниз,
- * кольорова смуга режимів зліва, праворуч — підписи інтервалів (час, режим, тривалість).
- * Підпис, що не вміщується навпроти свого інтервалу, зсувається вниз і з'єднується
- * з інтервалом лінією-виноскою — жоден сегмент не залишається без підпису.
- * Позначки порушень — короткі поперечні риски на смузі. Тап — збільшити/зменшити масштаб.
+ * Вертикальний граф дня в стилі роздруківки тахографа. Кожна зміна режиму = свій рядок:
+ * смуга розтягується так, щоб навіть короткий інтервал мав місце для підписа (іконка + час),
+ * тому граф дорівнює довжині повного списку дій. Підпис стоїть рівно навпроти свого
+ * інтервалу, нічого не налізає один на одного. Лінії годин інтерполюються у розтягнутій
+ * шкалі. Позначки порушень — поперечні риски. Тап — збільшити/зменшити масштаб.
  */
 class DayTimelineView @JvmOverloads constructor(
     context: Context,
@@ -21,14 +21,19 @@ class DayTimelineView @JvmOverloads constructor(
 
     data class Seg(val start: Int, val end: Int, val label: String, val color: Int)
 
+    private class Row(val seg: Seg, val yTop: Float, val yBottom: Float)
+
     private var segs: List<Seg> = emptyList()
     private var marks: List<Pair<Int, Int>> = emptyList()
+    private var rows: List<Row> = emptyList()
+    private var contentBottom = 0f
 
     private val d = resources.displayMetrics.density
     private val sp = resources.displayMetrics.scaledDensity
     private val hourW = 34f * d
     private val barW = 18f * d
     private val padTop = 8f * d
+    private val rowH = 22f * d
     private var zoomed = false
     private val pxPerHour: Float get() = (if (zoomed) 16f else 10f) * d
 
@@ -42,9 +47,6 @@ class DayTimelineView @JvmOverloads constructor(
     }
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2.5f * d
-    }
-    private val leaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 1f * d
     }
     private val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF8FA1B0.toInt()
@@ -75,76 +77,76 @@ class DayTimelineView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Y базових ліній підписів: щонайближче до свого інтервалу, стеком униз без перекриття. */
-    private fun labelYs(pph: Float): FloatArray {
-        val ys = FloatArray(segs.size)
-        var lastBottom = 0f
-        for ((i, s) in segs.withIndex()) {
-            val desired = padTop + s.start / 60f * pph + 12f * d
-            val y = maxOf(desired, lastBottom + 2f * d)
-            ys[i] = y
-            lastBottom = y + 3f * d
+    private fun computeLayout(pph: Float): Float {
+        val out = ArrayList<Row>(segs.size)
+        var y = padTop
+        for (s in segs) {
+            val h = maxOf((s.end - s.start) / 60f * pph, rowH)
+            out.add(Row(s, y, y + h))
+            y += h
         }
-        return ys
+        rows = out
+        return y
+    }
+
+    /** Y хвилини доби у розтягнутій шкалі рядків (з інтерполяцією всередині рядка). */
+    private fun yOfMinute(minute: Int): Float {
+        if (rows.isEmpty()) return padTop
+        if (minute <= rows.first().seg.start) return rows.first().yTop
+        for (r in rows) {
+            if (minute < r.seg.end) {
+                val len = (r.seg.end - r.seg.start).coerceAtLeast(1)
+                val frac = (minute - r.seg.start).toFloat() / len
+                return r.yTop + frac * (r.yBottom - r.yTop)
+            }
+        }
+        return rows.last().yBottom
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val pph = pxPerHour
-        val dayH = 24f * pph
-        val ys = labelYs(pph)
-        val labelsBottom = if (ys.isNotEmpty()) ys[ys.size - 1] else 0f
-        val h = maxOf((padTop * 2 + dayH).toInt(), (labelsBottom + padTop).toInt())
+        contentBottom = computeLayout(pxPerHour)
+        val h = maxOf((contentBottom + padTop).toInt(), (padTop * 2 + 24f * pxPerHour).toInt())
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val h0 = padTop
         val barX = hourW
-        val pph = pxPerHour
-        val dayH = 24f * pph
+        val bottom = contentBottom
+
+        if (rows.isEmpty()) {
+            canvas.drawRoundRect(
+                RectF(barX, padTop, barX + barW, padTop + 24f * pxPerHour),
+                3f * d, 3f * d, trackPaint
+            )
+            return
+        }
+
+        canvas.drawRoundRect(
+            RectF(barX, padTop, barX + barW, bottom), 3f * d, 3f * d, trackPaint
+        )
 
         for (hour in 0..24 step 2) {
-            val y = h0 + hour * pph
+            val y = yOfMinute(hour * 60).coerceIn(padTop, bottom)
             canvas.drawLine(hourW - 6f * d, y, barX, y, tickPaint)
             if (hour < 24) {
                 canvas.drawText(String.format("%02d", hour), 0f, y - 2f * d, hourPaint)
             }
         }
 
-        canvas.drawRoundRect(
-            RectF(barX, h0, barX + barW, h0 + dayH), 3f * d, 3f * d, trackPaint
-        )
-
-        val ys = labelYs(pph)
-        for ((i, s) in segs.withIndex()) {
-            val y1 = h0 + s.start / 60f * pph
-            val y2 = h0 + s.end / 60f * pph
-            segPaint.color = s.color
-            canvas.drawRect(
-                RectF(barX, y1, barX + barW, y2.coerceAtMost(h0 + dayH)), segPaint
-            )
-
-            val text = String.format(
-                "%02d:%02d\u2013%02d:%02d  %s",
-                s.start / 60, s.start % 60, s.end / 60, s.end % 60, s.label
-            )
-            val desired = y1 + 12f * d
-            val ty = ys[i]
-            labelPaint.color = s.color
-            canvas.drawText(text, barX + barW + 8f * d, ty, labelPaint)
-            if (ty > desired + 0.5f) {
-                leaderPaint.color = s.color
-                val midY = ((y1 + y2) / 2f).coerceIn(h0, h0 + dayH)
-                canvas.drawLine(
-                    barX + barW + 3f * d, midY, barX + barW + 3f * d, ty - 4f * d, leaderPaint
-                )
+        for (r in rows) {
+            segPaint.color = r.seg.color
+            canvas.drawRect(RectF(barX, r.yTop, barX + barW, r.yBottom), segPaint)
+            labelPaint.color = r.seg.color
+            val ty = r.yTop + 15f * d
+            if (ty <= r.yBottom + 1f) {
+                canvas.drawText(r.seg.label, barX + barW + 8f * d, ty, labelPaint)
             }
         }
 
         for ((minute, color) in marks) {
             if (minute < 0 || minute > 1440) continue
-            val y = h0 + minute / 60f * pph
+            val y = yOfMinute(minute).coerceIn(padTop, bottom)
             markPaint.color = color
             canvas.drawLine(barX - 3f * d, y, barX + barW + 3f * d, y, markPaint)
         }
