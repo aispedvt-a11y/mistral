@@ -23,6 +23,9 @@ object CardParser {
     const val FID_DRIVING_LICENCE = 0x0520
     const val FID_CARD_DOWNLOAD = 0x050e
     const val FID_DRIVER_ACTIVITY = 0x0504
+    /** EF Places: записи про завантаження/розвантаження/кордони (Gen2 — 0506, альтернативний — 050b). */
+    const val FID_PLACES = 0x0506
+    const val FID_PLACES_ALT = 0x050b
 
     data class DailyActivity(
         val day: Int,
@@ -38,13 +41,28 @@ object CardParser {
         val timeline: IntArray
     )
 
+    /**
+     * Запис EF Places (Reg. 2016/799): [TimeReal:4][entryType:1][nation:1][region:1][odometer:3].
+     * Час — UTC; одометр — км (модуль 1 000 000); nation — NationNumeric.
+     */
+    data class PlaceRecord(
+        val entryEpochSec: Long,
+        val entryType: Int,
+        val nationCode: Int,
+        /** Короткий код країни (D, F, PL...). */
+        val nation: String,
+        val region: Int,
+        val odometerKm: Int
+    )
+
     data class CardInfo(
         val holderSurname: String?,
         val holderFirstNames: String?,
         val licenceAuthority: String?,
         val lastDownloadEpochSec: Long?,
         val dailyActivities: List<DailyActivity>,
-        val fileCount: Int
+        val fileCount: Int,
+        val places: List<PlaceRecord> = emptyList()
     ) {
         val fullName: String?
             get() = listOfNotNull(holderFirstNames, holderSurname)
@@ -177,6 +195,7 @@ object CardParser {
             if (ef.size >= 4) lastDownload = epochSec(ef, 0).takeIf { it > 631152000L }
         }
         val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it) } ?: emptyList()
+        val places = parsePlaces(data)
 
         if (lastDownload == null && dailies.isNotEmpty()) {
             // Немає EF 050e — беремо дату найсвіжішого денного запису.
@@ -186,8 +205,76 @@ object CardParser {
             c.set(newest.year, newest.month - 1, newest.day, 23, 59, 0)
             lastDownload = c.timeInMillis / 1000
         }
-        return CardInfo(surname, firstNames, authority, lastDownload, dailies, files.size)
+        return CardInfo(surname, firstNames, authority, lastDownload, dailies, files.size, places)
     }
+
+    /**
+     * EF Places (Reg. 2016/799): заголовок 4 Б (лічильник + вказівник кільцевого буфера),
+     * далі записи по 10 Б. Читаємо всі слоти, відкидаємо порожні (нульові), сортуємо за часом.
+     */
+    private fun parsePlaces(data: ByteArray): List<PlaceRecord> {
+        val blocks = collectPlaceBlocks(data)
+        if (blocks.isEmpty()) return emptyList()
+        var best: List<PlaceRecord> = emptyList()
+        for ((gen2, block) in blocks.sortedBy { if (it.first) 0 else 1 }) {
+            val recs = ArrayList<PlaceRecord>()
+            var i = 4
+            while (i + 10 <= block.size) {
+                val ts = u32(block, i)
+                val et = (block[i + 4].toInt() and 0xFF)
+                val nat = (block[i + 5].toInt() and 0xFF)
+                val reg = (block[i + 6].toInt() and 0xFF)
+                val odo = (((block[i + 7].toLong() and 0xFF) shl 16) or
+                    ((block[i + 8].toLong() and 0xFF) shl 8) or
+                    (block[i + 9].toLong() and 0xFF)).toInt()
+                if (ts in 946684800L..(System.currentTimeMillis() / 1000 + 172800L) &&
+                    et <= 3 && odo in 0..999999 && nat != 0
+                ) {
+                    recs.add(PlaceRecord(ts, et, nat, nationNames[nat] ?: "", reg, odo))
+                }
+                i += 10
+            }
+            if (recs.size > best.size) {
+                best = recs.sortedBy { it.entryEpochSec }
+            }
+        }
+        return best
+    }
+
+    /** Збирає блоки EF Places з TLV-потоку: (чи Gen2, payload). */
+    private fun collectPlaceBlocks(data: ByteArray): List<Pair<Boolean, ByteArray>> {
+        val out = ArrayList<Pair<Boolean, ByteArray>>()
+        var i = 0
+        while (i + 5 <= data.size) {
+            val fid = be16(data, i)
+            val type = (data[i + 2].toInt() and 0xFF)
+            val len = be16(data, i + 3)
+            if (len > 0 && i + 5 + len <= data.size &&
+                (fid == FID_PLACES || fid == FID_PLACES_ALT) && (type == 0x00 || type == 0x02)
+            ) {
+                out.add((type == 0x02) to data.copyOfRange(i + 5, i + 5 + len))
+                i += 5 + len
+            } else {
+                i += 1
+            }
+        }
+        return out
+    }
+
+    /** NationNumeric → короткий код країни (Reg. 2016/799, Appendix 2). */
+    val nationNames: Map<Int, String> = mapOf(
+        0x01 to "A", 0x02 to "AL", 0x03 to "ARM", 0x04 to "AND", 0x05 to "AZ",
+        0x06 to "B", 0x07 to "BG", 0x08 to "BIH", 0x09 to "BY", 0x0A to "CH",
+        0x0B to "CY", 0x0C to "CZ", 0x0D to "D", 0x0E to "DK", 0x0F to "E",
+        0x10 to "EST", 0x11 to "F", 0x12 to "FIN", 0x13 to "FL", 0x14 to "FR",
+        0x15 to "UK", 0x16 to "GE", 0x17 to "GR", 0x18 to "H", 0x19 to "HR",
+        0x1A to "I", 0x1B to "IRL", 0x1C to "IS", 0x1D to "KZ", 0x1E to "L",
+        0x1F to "LT", 0x20 to "LV", 0x21 to "M", 0x22 to "MC", 0x23 to "MD",
+        0x24 to "MK", 0x25 to "N", 0x26 to "NL", 0x27 to "P", 0x28 to "PL",
+        0x29 to "RO", 0x2A to "RSM", 0x2B to "RUS", 0x2C to "S", 0x2D to "SK",
+        0x2E to "SLO", 0x2F to "TM", 0x30 to "TR", 0x31 to "UA", 0x32 to "V",
+        0x33 to "YU", 0xFD to "UA"
+    )
 
     /**
      * EF 0504: кільцевий буфер денних записів. Йдемо від найновішого запису назад

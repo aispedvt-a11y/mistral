@@ -4,3 +4,6 @@ META-INF/
 TachoLink.zip
 tachoextract.zip
 logs/
+.gradle/
+app/build/
+debug.keystore

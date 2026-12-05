@@ -103,6 +103,8 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var weeklyScroll: android.view.View
     private lateinit var weeklyList: LinearLayout
     private lateinit var analysisScroll: android.view.View
+    private lateinit var bordersScroll: android.view.View
+    private lateinit var bordersList: LinearLayout
     private lateinit var analysisList: LinearLayout
     private lateinit var analysisCalendar: CalendarGridView
     private lateinit var analysisDayCard: android.view.View
@@ -281,6 +283,8 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayStatsRow = findViewById(R.id.dsDayStatsRow)
         dsDayIssues = findViewById(R.id.dsDayIssues)
         dsDayEvents = findViewById(R.id.dsDayEvents)
+        bordersScroll = findViewById(R.id.bordersScroll)
+        bordersList = findViewById(R.id.bordersList)
         findViewById<Button>(R.id.dsMonthPrev).setOnClickListener { shiftMonth(-1) }
         findViewById<Button>(R.id.dsMonthNext).setOnClickListener { shiftMonth(1) }
         findViewById<Button>(R.id.dsFilterAll).setOnClickListener { setAnalysisFilter(0) }
@@ -302,6 +306,8 @@ class DriverStateActivity : AppCompatActivity() {
         findViewById<Button>(R.id.dsBackFromWeeklyButton).setOnClickListener { showWeekly(false) }
         findViewById<Button>(R.id.dsAnalysisButton).setOnClickListener { showAnalysis(true) }
         findViewById<Button>(R.id.dsBackFromAnalysisButton).setOnClickListener { showAnalysis(false) }
+        findViewById<Button>(R.id.dsBordersButton).setOnClickListener { showBorders(true) }
+        findViewById<Button>(R.id.dsBackFromBordersButton).setOnClickListener { showBorders(false) }
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -493,6 +499,7 @@ class DriverStateActivity : AppCompatActivity() {
     /** Головний екран «за кермом» без скролу; деталі — окремим шаром. */
     private fun showDetails(show: Boolean) {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        bordersScroll.visibility = android.view.View.GONE
         detailsScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
     }
 
@@ -501,6 +508,7 @@ class DriverStateActivity : AppCompatActivity() {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
         detailsScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
+        bordersScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderWeekly()
     }
@@ -510,8 +518,199 @@ class DriverStateActivity : AppCompatActivity() {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
         detailsScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = android.view.View.GONE
+        bordersScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderAnalysis()
+    }
+
+    /** Вкладка «Кордони»: маршрут з EF Places — країни, операції, одометр. */
+    private fun showBorders(show: Boolean) {
+        glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        detailsScroll.visibility = android.view.View.GONE
+        weeklyScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = android.view.View.GONE
+        bordersScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) renderBorders()
+    }
+
+    /** Короткі назви країн тахографа → українські назви + ISO-код для прапора. */
+    private val nationUa: Map<String, Pair<String, String>> = mapOf(
+        "A" to ("Австрія" to "AT"),
+        "AL" to ("Албанія" to "AL"),
+        "ARM" to ("Вірменія" to "AM"),
+        "AND" to ("Андорра" to "AD"),
+        "AZ" to ("Азербайджан" to "AZ"),
+        "B" to ("Бельгія" to "BE"),
+        "BG" to ("Болгарія" to "BG"),
+        "BIH" to ("Боснія і Герцеговина" to "BA"),
+        "BY" to ("Білорусь" to "BY"),
+        "CH" to ("Швейцарія" to "CH"),
+        "CY" to ("Кіпр" to "CY"),
+        "CZ" to ("Чехія" to "CZ"),
+        "D" to ("Німеччина" to "DE"),
+        "DK" to ("Данія" to "DK"),
+        "E" to ("Іспанія" to "ES"),
+        "EST" to ("Естонія" to "EE"),
+        "F" to ("Франція" to "FR"),
+        "FIN" to ("Фінляндія" to "FI"),
+        "FL" to ("Ліхтенштейн" to "LI"),
+        "UK" to ("Велика Британія" to "GB"),
+        "GE" to ("Грузія" to "GE"),
+        "GR" to ("Греція" to "GR"),
+        "H" to ("Угорщина" to "HU"),
+        "HR" to ("Хорватія" to "HR"),
+        "I" to ("Італія" to "IT"),
+        "IRL" to ("Ірландія" to "IE"),
+        "IS" to ("Ісландія" to "IS"),
+        "KZ" to ("Казахстан" to "KZ"),
+        "L" to ("Люксембург" to "LU"),
+        "LT" to ("Литва" to "LT"),
+        "LV" to ("Латвія" to "LV"),
+        "M" to ("Мальта" to "MT"),
+        "MC" to ("Монако" to "MC"),
+        "MD" to ("Молдова" to "MD"),
+        "MK" to ("Північна Македонія" to "MK"),
+        "N" to ("Норвегія" to "NO"),
+        "NL" to ("Нідерланди" to "NL"),
+        "P" to ("Португалія" to "PT"),
+        "PL" to ("Польща" to "PL"),
+        "RO" to ("Румунія" to "RO"),
+        "RSM" to ("Сан-Марино" to "SM"),
+        "RUS" to ("Росія" to "RU"),
+        "S" to ("Швеція" to "SE"),
+        "SK" to ("Словаччина" to "SK"),
+        "SLO" to ("Словенія" to "SI"),
+        "TM" to ("Туркменістан" to "TM"),
+        "TR" to ("Туреччина" to "TR"),
+        "UA" to ("Україна" to "UA")
+    )
+
+    private fun flagOf(iso: String): String {
+        if (iso.length != 2) return "\uD83C\uDFF3"
+        return iso.map { Character.toChars(0x1F1E6 + (it - 'A'))[0] }.joinToString("")
+    }
+
+    private fun entryLabel(et: Int): String = when (et) {
+        1 -> "\uD83D\uDDC0 завантаження"
+        2 -> "\uD83D\uDDC1 розвантаження"
+        3 -> "\uD83D\uDC6E інша операція"
+        else -> "\uD83D\uDCCD точка маршруту"
+    }
+
+    private fun renderBorders() {
+        bordersList.removeAllViews()
+        val places = CardStore.info?.places.orEmpty()
+        if (places.isEmpty()) {
+            addRow(bordersList, "Немає записів місць у зчитаній картці.\n\n" +
+                "Записи з'являються після зчитування картки на тахографі " +
+                "2-го покоління (завантаження/розвантаження, кордони).",
+                R.color.ds_text_dim)
+            return
+        }
+        val sorted = places.sortedBy { it.entryEpochSec }
+        val fmt = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+
+        addHeader(bordersList, "\uD83D\uDEE3 МАРШРУТ ЗА КАРТКОЮ")
+        val countries = sorted.map { it.nation }.filter { it.isNotEmpty() }.distinct()
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        chipRow.setPadding(0, dp(2), 0, dp(2))
+        for (c in countries) {
+            val ua = nationUa[c]
+            val chip = TextView(this)
+            chip.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: c}"
+            chip.setTextColor(colorOf(R.color.ds_text))
+            chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            val bg = android.graphics.drawable.GradientDrawable()
+            bg.setColor(colorOf(R.color.ds_card_inner))
+            bg.cornerRadius = dp(12).toFloat()
+            chip.background = bg
+            chip.setPadding(dp(8), dp(3), dp(8), dp(3))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(0, 0, dp(6), dp(2))
+            chip.layoutParams = lp
+            chipRow.addView(chip)
+        }
+        bordersList.addView(chipRow)
+        addRow(bordersList, "Країн: ${countries.size} • Записів: ${sorted.size}",
+            R.color.ds_text_dim, false, 12f)
+
+        addHeader(bordersList, "ХРОНОЛОГІЯ (свіжіші зверху)")
+        var prev: com.mistral.tacho.tacho.CardParser.PlaceRecord? = null
+        for (rec in sorted.asReversed()) {
+            bordersList.addView(placeCard(rec, prev, fmt))
+            prev = rec
+        }
+        addRow(bordersList, "Джерело: EF Places картки водія. Тап на запис → лог того дня.",
+            R.color.ds_text_dim, false, 11f)
+    }
+
+    /** Графічна картка одного запису місця: країна, час, одометр, відстань. */
+    private fun placeCard(
+        rec: com.mistral.tacho.tacho.CardParser.PlaceRecord,
+        prev: com.mistral.tacho.tacho.CardParser.PlaceRecord?,
+        fmt: java.text.SimpleDateFormat
+    ): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(10), dp(8), dp(10), dp(8))
+        val bg = android.graphics.drawable.GradientDrawable()
+        bg.setColor(colorOf(R.color.ds_card))
+        bg.cornerRadius = dp(10).toFloat()
+        card.background = bg
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(4), 0, dp(4)) }
+
+        val ua = nationUa[rec.nation]
+        val border = prev != null && prev.nation != rec.nation
+        val col = when {
+            border -> R.color.ds_blue
+            rec.entryType == 1 || rec.entryType == 2 -> R.color.ds_green
+            else -> R.color.ds_text_dim
+        }
+
+        val title = TextView(this)
+        title.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: (rec.nation.ifEmpty { "?" })}" +
+            "   ${entryLabel(rec.entryType)}"
+        title.setTextColor(colorOf(col))
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        card.addView(title)
+
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = rec.entryEpochSec * 1000
+        val time = TextView(this)
+        time.text = "${fmt.format(cal.time)} • одометр ${String.format("%,d", rec.odometerKm).replace(',', ' ')} км"
+        time.setTextColor(colorOf(R.color.ds_text))
+        time.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        time.fontFeatureSettings = "tnum"
+        card.addView(time)
+
+        if (prev != null) {
+            var delta = rec.odometerKm - prev.odometerKm
+            if (delta < -500000) delta += 1000000
+            else if (delta > 500000) delta -= 1000000
+            val sub = TextView(this)
+            sub.text = if (border) {
+                "\uD83D\uDEC2 перетин кордону • +$delta км від попередньої операції"
+            } else {
+                "+$delta км від попередньої операції"
+            }
+            sub.setTextColor(colorOf(if (border) R.color.ds_blue else R.color.ds_text_dim))
+            sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            sub.fontFeatureSettings = "tnum"
+            card.addView(sub)
+        }
+
+        val dayKey = cal.get(java.util.Calendar.YEAR) * 10000 +
+            (cal.get(java.util.Calendar.MONTH) + 1) * 100 + cal.get(java.util.Calendar.DAY_OF_MONTH)
+        card.setOnClickListener { openAnalysisDay(dayKey) }
+        return card
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -844,6 +1043,7 @@ class DriverStateActivity : AppCompatActivity() {
         filterMode = mode
         updateFilterChips()
         if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+        if (bordersScroll.visibility == android.view.View.VISIBLE) renderBorders()
     }
 
     private fun updateFilterChips() {
@@ -913,6 +1113,7 @@ class DriverStateActivity : AppCompatActivity() {
         if (analysisMonth0 < 0) { analysisMonth0 = 11; analysisYear-- }
         if (analysisMonth0 > 11) { analysisMonth0 = 0; analysisYear++ }
         if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+        if (bordersScroll.visibility == android.view.View.VISIBLE) renderBorders()
     }
 
     /** Підсумок місяця прамо під фільтрами: дні з порушеннями/зауваженнями, клікабельні. */
