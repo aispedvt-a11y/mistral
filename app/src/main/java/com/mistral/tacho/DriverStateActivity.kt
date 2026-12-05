@@ -669,7 +669,10 @@ class DriverStateActivity : AppCompatActivity() {
             chip.layoutParams = lp
             chipRow.addView(chip)
         }
-        bordersList.addView(chipRow)
+        val chipScroll = android.widget.HorizontalScrollView(this)
+        chipScroll.isHorizontalScrollBarEnabled = false
+        chipScroll.addView(chipRow)
+        bordersList.addView(chipScroll)
         addRow(bordersList, "Країн: ${countries.size} • Записів: ${sorted.size}",
             R.color.ds_text_dim, false, 12f)
 
@@ -687,13 +690,76 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         addHeader(bordersList, "ХРОНОЛОГІЯ (свіжіші зверху)")
-        var prevVisit: List<com.mistral.tacho.tacho.CardParser.PlaceRecord>? = null
-        for (visit in visits.asReversed()) {
-            bordersList.addView(placeCard(visit, prevVisit, fmt))
-            prevVisit = visit
+        // Прямий прохід: prevVisit — попередній у часі запис (інакше одометр виходить від'ємним).
+        val chronology = ArrayList<View>(visits.size)
+        for (i in visits.indices) {
+            chronology.add(placeCard(visits[i], if (i > 0) visits[i - 1] else null, fmt))
         }
+        for (v in chronology.asReversed()) bordersList.addView(v)
         addRow(bordersList, "Джерело: EF Places картки водія. Тап на місце → лог того дня.",
             R.color.ds_text_dim, false, 11f)
+        renderVehicles()
+    }
+
+    /** Транспортні засоби з EF 0505: бортномер, країна, період використання, пробіг, VIN. */
+    private fun renderVehicles() {
+        addHeader(bordersList, "\uD83D\uDE9B ТРАНСПОРТНІ ЗАСОБИ (EF 0505)")
+        val vehicles = CardStore.info?.vehicles.orEmpty()
+        if (vehicles.isEmpty()) {
+            addRow(bordersList, "Немає записів про транспортні засоби.", R.color.ds_text_dim, false, 12f)
+            return
+        }
+        val df = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US)
+        for (v in vehicles.asReversed()) {
+            val ua = nationUa[v.nation]
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(10), dp(8), dp(10), dp(8))
+            val bg = android.graphics.drawable.GradientDrawable()
+            bg.setColor(colorOf(R.color.ds_card))
+            bg.cornerRadius = dp(10).toFloat()
+            card.background = bg
+            card.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, dp(4)) }
+
+            val title = TextView(this)
+            title.text = "${flagOf(ua?.second ?: "")} ${v.plate.ifEmpty { "?" }}" +
+                (if (v.inProgress) "  \uD83D\uDD35 поїздка триває" else "")
+            title.setTextColor(colorOf(R.color.ds_text))
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            card.addView(title)
+
+            val odo = if (!v.inProgress && v.odoEndKm >= v.odoBeginKm && v.odoEndKm > 0)
+                " • ${String.format("%,d", v.odoBeginKm).replace(',', ' ')} → " +
+                String.format("%,d", v.odoEndKm).replace(',', ' ') + " км"
+            else ""
+            val sub = TextView(this)
+            sub.text = "${df.format(java.util.Date(v.firstUseEpochSec * 1000))} — " +
+                "${df.format(java.util.Date(v.lastUseEpochSec * 1000))}$odo"
+            sub.setTextColor(colorOf(R.color.ds_text_dim))
+            sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            sub.fontFeatureSettings = "tnum"
+            card.addView(sub)
+
+            if (v.vin.isNotEmpty()) {
+                val vin = TextView(this)
+                vin.text = "VIN: ${v.vin}"
+                vin.setTextColor(colorOf(R.color.ds_text_dim))
+                vin.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                vin.fontFeatureSettings = "tnum"
+                card.addView(vin)
+            }
+
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = v.lastUseEpochSec * 1000
+            val dayKey = cal.get(java.util.Calendar.YEAR) * 10000 +
+                (cal.get(java.util.Calendar.MONTH) + 1) * 100 + cal.get(java.util.Calendar.DAY_OF_MONTH)
+            card.setOnClickListener { openAnalysisDay(dayKey) }
+            bordersList.addView(card)
+        }
     }
 
     /** Графічна картка одного місця: країна, операції (відкриття/закриття зміни, вантажні), одометр. */
@@ -1335,6 +1401,7 @@ class DriverStateActivity : AppCompatActivity() {
         legendChip(dsDayLegendRow, R.color.ds_legend_work, "робота")
         legendChip(dsDayLegendRow, R.color.ds_legend_avail, "готовність")
         legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
+        legendChip(dsDayLegendRow, R.color.ds_legend_mix, "маневри")
 
         val duty = longestDuty(d.timeline)
         dsDayStatsRow.removeAllViews()
@@ -1422,7 +1489,12 @@ class DriverStateActivity : AppCompatActivity() {
 
     private class DaySeg(val start: Int, val end: Int, val label: String, val colorRes: Int)
 
-    /** Усі інтервали дня від 15 хв (без стиснення нічного відпочинку) для вертикального графа. */
+    /**
+     * Усі інтервали дня (без стиснення нічного відпочинку) для вертикального графа.
+     * Відпочинок: ≥ 3 год — добовий 🛌, коротший — пауза ☕. Підпис містить часовий діапазон.
+     * Серії з 2+ підряд коротких (< 5 хв) інтервалів зливаються в один "маневровий" рядок,
+     * щоб не засмічувати граф.
+     */
     private fun daySegments(tl: IntArray): List<DaySeg> {
         val out = ArrayList<DaySeg>()
         var m = 0
@@ -1432,15 +1504,43 @@ class DriverStateActivity : AppCompatActivity() {
             while (end < 1440 && tl[end] == t) end++
             val len = end - m
             if (t in 0..3) {
-                val (label, col) = when (t) {
+                val (icon, col) = when (t) {
                     3 -> "\uD83D\uDE9B" to R.color.ds_legend_drive
                     2 -> "\uD83D\uDD27" to R.color.ds_legend_work
                     1 -> "\uD83D\uDCCB" to R.color.ds_legend_avail
-                    else -> "\uD83D\uDECC" to R.color.ds_legend_rest
+                    else -> if (len >= 180) "\uD83D\uDECC" to R.color.ds_legend_rest
+                        else "\u2615" to R.color.ds_legend_rest
                 }
-                out.add(DaySeg(m, end, "$label ${Regulation.hm(len)}", col))
+                out.add(DaySeg(m, end, "$icon ${Regulation.hm(m)}–${Regulation.hm(end)} ${Regulation.hm(len)}", col))
             }
             m = end
+        }
+        return mergeManeuvers(out)
+    }
+
+    /** Серії з 2+ підряд інтервалів коротших за 5 хв = маневрування: одна зведена строка. */
+    private fun mergeManeuvers(segs: List<DaySeg>): List<DaySeg> {
+        val out = ArrayList<DaySeg>(segs.size)
+        var i = 0
+        while (i < segs.size) {
+            var j = i
+            while (j < segs.size && segs[j].end - segs[j].start < 5) j++
+            if (j - i >= 2) {
+                val first = segs[i]
+                val last = segs[j - 1]
+                val total = segs.subList(i, j).sumOf { it.end - it.start }
+                out.add(
+                    DaySeg(
+                        first.start, last.end,
+                        "\uD83D\uDD00 ${Regulation.hm(first.start)}–${Regulation.hm(last.end)} ${Regulation.hm(total)}",
+                        R.color.ds_legend_mix
+                    )
+                )
+                i = j
+            } else {
+                out.add(segs[i])
+                i++
+            }
         }
         return out
     }
@@ -1536,11 +1636,99 @@ class DriverStateActivity : AppCompatActivity() {
                 if (over) R.color.ds_red else R.color.ds_text_dim, false, 13f
             )
         }
+        renderControlEvents()
         addRow(
             analysisList,
             "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. Оцінка приблизна — звіряй з видруком.",
             R.color.ds_text_dim, false, 11f
         )
+    }
+
+    /** Події контролю з картки: OUT OF SCOPE/пором (EF 0522), події (0502), несправності (0503). */
+    private fun renderControlEvents() {
+        val info = CardStore.info ?: return
+        val conds = info.specificConditions
+        val faults = info.faults
+        val events = info.events
+        if (conds.isEmpty() && faults.isEmpty() && events.isEmpty()) return
+        addHeader(analysisList, "\uD83D\uDEA8 ПОДІЇ КОНТРОЛЮ (EF 0522/0502/0503)")
+        val fmt = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
+        if (conds.isNotEmpty()) {
+            var openT: Long? = null
+            var openFerry = false
+            fun emit(begin: Long, end: Long, ferry: Boolean, unfinished: Boolean) {
+                val icon = if (ferry) "\uD83D\uDEF3" else "\uD83D\uDEAB"
+                val name = if (ferry) "Пором/поїзд" else "OUT OF SCOPE"
+                val tail = if (unfinished) " — без завершення" else ""
+                addRow(
+                    analysisList,
+                    "$icon $name ${fmt.format(begin * 1000)} – ${fmt.format(end * 1000)}$tail",
+                    if (ferry) R.color.ds_blue else R.color.ds_amber, false, 13f
+                )
+            }
+            for (c in conds) {
+                when {
+                    c.type == 1 || c.type == 3 -> {
+                        if (openT != null) emit(openT, c.epochSec, openFerry, true)
+                        openT = c.epochSec
+                        openFerry = c.type == 3
+                    }
+                    c.type == 2 || c.type == 4 -> {
+                        if (openT != null) {
+                            emit(openT, c.epochSec, openFerry, false)
+                            openT = null
+                        }
+                    }
+                }
+            }
+            if (openT != null) emit(openT, openT, openFerry, true)
+        }
+        for (f in faults.asReversed()) {
+            val plate = if (f.plate.isNotEmpty()) {
+                " • ${flagOf(nationUa[f.nation]?.second ?: "")} ${f.plate}"
+            } else ""
+            addRow(
+                analysisList,
+                "\uD83D\uDD27 ${fmt.format(f.beginEpochSec * 1000)} — ${faultName(f.type)}$plate",
+                R.color.ds_amber, false, 13f
+            )
+        }
+        for (e in events.asReversed()) {
+            val plate = if (e.plate.isNotEmpty()) {
+                " • ${flagOf(nationUa[e.nation]?.second ?: "")} ${e.plate}"
+            } else ""
+            addRow(
+                analysisList,
+                "\u26A0 ${fmt.format(e.beginEpochSec * 1000)} — ${eventName(e.type)}$plate",
+                R.color.ds_red, false, 13f
+            )
+        }
+        addRow(
+            analysisList,
+            "Перше, що перевіряє інспекція: їзда без картки, швидкість, несправності та OUT OF SCOPE.",
+            R.color.ds_text_dim, false, 11f
+        )
+    }
+
+    private fun faultName(t: Int): String = when (t) {
+        0x30 -> "Загальна несправність тахографа"
+        0x31 -> "Внутрішня помилка тахографа"
+        0x32 -> "Несправність принтера"
+        0x33 -> "Немає зв'язку з датчиком руху"
+        0x34 -> "Помилка завантаження даних (невдала спроба зчитування)"
+        0x35 -> "Несправність датчика руху"
+        else -> String.format("Несправність 0x%02X", t)
+    }
+
+    private fun eventName(t: Int): String = when (t) {
+        1 -> "Їзда без дійсної картки водія"
+        2 -> "Конфлікт карток"
+        3 -> "Перевищення швидкості"
+        4 -> "Переривання живлення"
+        5 -> "Несправність тахографа"
+        6 -> "Помилка даних часу"
+        7 -> "Проблема з датчиком руху"
+        else -> String.format("Подія 0x%02X", t)
     }
 
     /**

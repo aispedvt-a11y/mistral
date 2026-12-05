@@ -60,6 +60,41 @@ object CardParser {
         val odometerKm: Int
     )
 
+    /** EF 0522 Specific Conditions: 1 = OUT OF SCOPE початок, 2 = кінець, 3 = пором/поїзд початок, 4 = кінець. */
+    data class SpecificCondition(
+        val epochSec: Long,
+        val type: Int
+    )
+
+    /** Запис EF 0502 (події) / EF 0503 (несправності): 24 Б — [type:1][begin:4][end:4][nation:1][codePage:1][plate:13]. */
+    data class EventFaultRecord(
+        /** 0 = подія, 1 = несправність. */
+        val kind: Int,
+        val type: Int,
+        val beginEpochSec: Long,
+        val endEpochSec: Long,
+        val nationCode: Int,
+        /** Короткий код країни (PL, D...). */
+        val nation: String,
+        val plate: String
+    )
+
+    /** Запис EF 0505 Vehicles Used (згрупований за бортовим номером). */
+    data class VehicleUse(
+        val firstUseEpochSec: Long,
+        val lastUseEpochSec: Long,
+        val nationCode: Int,
+        /** Короткий код країни реєстрації (PL, D...). */
+        val nation: String,
+        val plate: String,
+        val vin: String,
+        val odoBeginKm: Int,
+        /** -1 = поїздка ще триває (odometer = 0xFFFFFF). */
+        val odoEndKm: Int
+    ) {
+        val inProgress: Boolean get() = odoEndKm < 0
+    }
+
     data class CardInfo(
         val holderSurname: String?,
         val holderFirstNames: String?,
@@ -67,7 +102,11 @@ object CardParser {
         val lastDownloadEpochSec: Long?,
         val dailyActivities: List<DailyActivity>,
         val fileCount: Int,
-        val places: List<PlaceRecord> = emptyList()
+        val places: List<PlaceRecord> = emptyList(),
+        val specificConditions: List<SpecificCondition> = emptyList(),
+        val events: List<EventFaultRecord> = emptyList(),
+        val faults: List<EventFaultRecord> = emptyList(),
+        val vehicles: List<VehicleUse> = emptyList()
     ) {
         val fullName: String?
             get() = listOfNotNull(holderFirstNames, holderSurname)
@@ -201,6 +240,10 @@ object CardParser {
         }
         val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it) } ?: emptyList()
         val places = parsePlaces(data)
+        val specificConditions = parseSpecificConditions(data)
+        val events = parseEventFaults(data, kind = 0)
+        val faults = parseEventFaults(data, kind = 1)
+        val vehicles = parseVehicles(data)
 
         if (lastDownload == null && dailies.isNotEmpty()) {
             // Немає EF 050e — беремо дату найсвіжішого денного запису.
@@ -210,7 +253,10 @@ object CardParser {
             c.set(newest.year, newest.month - 1, newest.day, 23, 59, 0)
             lastDownload = c.timeInMillis / 1000
         }
-        return CardInfo(surname, firstNames, authority, lastDownload, dailies, files.size, places)
+        return CardInfo(
+            surname, firstNames, authority, lastDownload, dailies, files.size, places,
+            specificConditions, events, faults, vehicles
+        )
     }
 
     /**
@@ -285,6 +331,197 @@ object CardParser {
             }
         }
         return out
+    }
+
+    /** Збирає блоки даних (type 0x00/0x02) заданих FID з TLV-потоку: (type, payload). */
+    private fun collectTlvBlocks(data: ByteArray, fids: Set<Int>): List<Pair<Int, ByteArray>> {
+        val out = ArrayList<Pair<Int, ByteArray>>()
+        var i = 0
+        while (i + 5 <= data.size) {
+            val fid = be16(data, i)
+            val type = (data[i + 2].toInt() and 0xFF)
+            val len = be16(data, i + 3)
+            if (len > 0 && i + 5 + len <= data.size &&
+                fid in fids && (type == 0x00 || type == 0x02)
+            ) {
+                out.add(type to data.copyOfRange(i + 5, i + 5 + len))
+                i += 5 + len
+            } else {
+                i += 1
+            }
+        }
+        return out
+    }
+
+    /**
+     * EF 0522 Specific Conditions: записи по 5 Б [TimeReal:4][type:1].
+     * Gen1 — без заголовка (280 Б = 56 × 5); Gen2 — 2 Б вказівник + записи (562 = 2 + 112 × 5).
+     * Перевірено на реальній картці.
+     */
+    fun parseSpecificConditions(data: ByteArray): List<SpecificCondition> {
+        val blocks = collectTlvBlocks(data, setOf(0x0522))
+        if (blocks.isEmpty()) return emptyList()
+        var best = emptyList<SpecificCondition>()
+        for ((type, block) in blocks.sortedBy { if (it.first == 0x02) 0 else 1 }) {
+            val parsed = decodeFiveByteConditions(block, gen2 = type == 0x02)
+            if (parsed.size > best.size) best = parsed
+        }
+        return best.sortedBy { it.epochSec }.distinctBy { it.epochSec * 10 + it.type }
+    }
+
+    private fun decodeFiveByteConditions(block: ByteArray, gen2: Boolean): List<SpecificCondition> {
+        val out = ArrayList<SpecificCondition>()
+        val hdr = if (gen2 && block.size >= 2 && (block.size - 2) % 5 == 0) 2 else 0
+        val limit = System.currentTimeMillis() / 1000 + 172800L
+        var i = hdr
+        while (i + 5 <= block.size) {
+            val ts = u32(block, i)
+            val t = block[i + 4].toInt() and 0xFF
+            if (ts in 946684800L..limit && t in 1..4) {
+                out.add(SpecificCondition(ts, t))
+            }
+            i += 5
+        }
+        return out
+    }
+
+    /**
+     * EF 0502 (події, kind = 0) та EF 0503 (несправності, kind = 1).
+     * Записи по 24 Б; кількість слотів залежить від покоління/груп (Gen1 події: 6 × 12,
+     * несправності: 2 × 24), тому читаємо весь блок і відкидаємо порожні слоти.
+     * Перевірено на реальній картці (1152 Б = 48 × 24 без заголовка).
+     */
+    fun parseEventFaults(data: ByteArray, kind: Int): List<EventFaultRecord> {
+        val fids = if (kind == 0) setOf(0x0502) else setOf(0x0503)
+        val blocks = collectTlvBlocks(data, fids)
+        if (blocks.isEmpty()) return emptyList()
+        var best = emptyList<EventFaultRecord>()
+        for ((type, block) in blocks) {
+            val parsed = decodeEventFaultBlock(block, kind, gen2 = type == 0x02)
+            if (parsed.size > best.size) best = parsed
+        }
+        return best.sortedBy { it.beginEpochSec }
+    }
+
+    private fun decodeEventFaultBlock(block: ByteArray, kind: Int, gen2: Boolean): List<EventFaultRecord> {
+        val out = ArrayList<EventFaultRecord>()
+        val hdr = when {
+            block.size % 24 == 0 -> 0
+            block.size >= 2 && (block.size - 2) % 24 == 0 -> 2
+            else -> return out
+        }
+        val limit = System.currentTimeMillis() / 1000 + 172800L
+        var i = hdr
+        while (i + 24 <= block.size) {
+            val type = block[i].toInt() and 0xFF
+            val begin = u32(block, i + 1)
+            val end = u32(block, i + 5)
+            if (type !in 1..0xFE && begin !in 946684800L..limit) {
+                i += 24
+                continue
+            }
+            if (type in 1..0xFE && begin in 946684800L..limit) {
+                val nat = block[i + 9].toInt() and 0xFF
+                out.add(
+                    EventFaultRecord(
+                        kind, type, begin, end, nat,
+                        nationNames[nat] ?: "", trimAscii(block, i + 11, 13)
+                    )
+                )
+            }
+            i += 24
+        }
+        return out
+    }
+
+    /**
+     * EF 0505 Vehicles Used: 2 Б вказівник на найновіший запис + записи по 31 Б (Gen1)
+     * або 48 Б (Gen2, + VIN 17 Б): [odoBegin:3][odoEnd:3][firstUse:4][lastUse:4][nation:1]
+     * [verification:1][plate:13][extra:2][VIN:17?]. Записи йдуть блоками за ТЗ, тому після
+     * читання сортуємо за firstUse і групуємо за бортовим номером. Перевірено на реальній картці.
+     */
+    fun parseVehicles(data: ByteArray): List<VehicleUse> {
+        val blocks = collectTlvBlocks(data, setOf(0x0505))
+        if (blocks.isEmpty()) return emptyList()
+        var best = emptyList<VehicleUse>()
+        for ((type, block) in blocks) {
+            val parsed = decodeVehicleBlock(block, gen2 = type == 0x02)
+            if (parsed.size > best.size) best = parsed
+        }
+        return groupVehicles(best)
+    }
+
+    private fun decodeVehicleBlock(block: ByteArray, gen2: Boolean): List<VehicleUse> {
+        val recLen = if (gen2) 48 else 31
+        val out = ArrayList<VehicleUse>()
+        for (hdr in intArrayOf(2, 0)) {
+            val body = block.size - hdr
+            if (body < recLen || body % recLen != 0) continue
+            val limit = System.currentTimeMillis() / 1000 + 172800L
+            var i = hdr
+            while (i + recLen <= block.size) {
+                val odoBegin = be24(block, i)
+                val odoEnd = be24(block, i + 3)
+                val firstUse = u32(block, i + 6)
+                val lastUse = u32(block, i + 10)
+                val nat = block[i + 14].toInt() and 0xFF
+                if (firstUse in 946684800L..limit && lastUse in firstUse..limit + 31536000L) {
+                    val vin = if (gen2) trimAscii(block, i + 31, 17) else ""
+                    out.add(
+                        VehicleUse(
+                            firstUse, lastUse, nat, nationNames[nat] ?: "",
+                            trimAscii(block, i + 16, 13), vin, odoBegin,
+                            if (odoEnd == 0xFFFFFF) -1 else odoEnd
+                        )
+                    )
+                }
+                i += recLen
+            }
+            if (out.isNotEmpty()) break
+        }
+        return out
+    }
+
+    /** Злиття записів одного ТЗ (кільцевий буфер містить по кілька рядків на ТЗ). */
+    private fun groupVehicles(recs: List<VehicleUse>): List<VehicleUse> {
+        if (recs.isEmpty()) return recs
+        val sorted = recs.sortedBy { it.firstUseEpochSec }
+        val out = ArrayList<VehicleUse>()
+        var cur: VehicleUse? = null
+        var curVin = ""
+        var curEnd = -1
+        fun flush() {
+            cur?.let { out.add(it.copy(vin = curVin, odoEndKm = curEnd)) }
+        }
+        for (r in sorted) {
+            val prev = cur
+            if (prev == null || prev.plate != r.plate) {
+                flush()
+                cur = r
+                curVin = r.vin
+                curEnd = r.odoEndKm
+            } else {
+                cur = prev.copy(lastUseEpochSec = maxOf(prev.lastUseEpochSec, r.lastUseEpochSec))
+                if (curVin.isEmpty()) curVin = r.vin
+                curEnd = r.odoEndKm
+            }
+        }
+        flush()
+        return out.sortedBy { it.lastUseEpochSec }
+    }
+
+    private fun be24(data: ByteArray, offset: Int): Int =
+        ((data[offset].toInt() and 0xFF) shl 16) or
+            ((data[offset + 1].toInt() and 0xFF) shl 8) or
+            (data[offset + 2].toInt() and 0xFF)
+
+    private fun trimAscii(data: ByteArray, offset: Int, len: Int): String {
+        val sb = StringBuilder(len)
+        for (k in offset until offset + len) {
+            val v = data[k].toInt() and 0xFF
+            if (v in 0x20..0x7E) sb.append(v.toChar())
+        }
+        return sb.toString().trim().ifEmpty { "" }
     }
 
     /** NationNumeric → короткий код країни (Reg. 2016/799, Appendix 2). */

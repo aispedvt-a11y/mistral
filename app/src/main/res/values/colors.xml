@@ -17,4 +17,5 @@
     <color name="ds_legend_work">#FB923C</color>
     <color name="ds_legend_avail">#8FA1B0</color>
     <color name="ds_legend_rest">#60A5FA</color>
+    <color name="ds_legend_mix">#C084FC</color>
 </resources>
