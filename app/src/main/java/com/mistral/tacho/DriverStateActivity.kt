@@ -125,12 +125,11 @@ class DriverStateActivity : AppCompatActivity() {
     private var bordersTab: Int = 0
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
-    private lateinit var glTwoWeekLeftText: TextView
+    private lateinit var glActionText: TextView
     private lateinit var restEndText: TextView
     private lateinit var workText: TextView
     private lateinit var glDailySubText: TextView
     private lateinit var glWeeklySubText: TextView
-    private lateinit var glTwoWeekSubText: TextView
 
     /** Остання підтверджена швидкість (для контексту «відпочинок не почато»). */
     private var lastSpeedKmh: Double? = null
@@ -298,12 +297,12 @@ class DriverStateActivity : AppCompatActivity() {
         updateFilterChips()
         glDailyLeftText = findViewById(R.id.glDailyLeftText)
         glWeeklyLeftText = findViewById(R.id.glWeeklyLeftText)
-        glTwoWeekLeftText = findViewById(R.id.glTwoWeekLeftText)
         restEndText = findViewById(R.id.dsRestEndText)
         workText = findViewById(R.id.dsWorkText)
         glDailySubText = findViewById(R.id.glDailySubText)
         glWeeklySubText = findViewById(R.id.glWeeklySubText)
-        glTwoWeekSubText = findViewById(R.id.glTwoWeekSubText)
+        glActionText = findViewById(R.id.glActionText)
+        findViewById<android.view.View>(R.id.glActionRow).setOnClickListener { showDetails(true) }
         findViewById<Button>(R.id.dsDetailsButton).setOnClickListener { showDetails(true) }
         findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
         findViewById<Button>(R.id.dsWeeklyButton).setOnClickListener { showWeekly(true) }
@@ -315,6 +314,13 @@ class DriverStateActivity : AppCompatActivity() {
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
+        ContextCompat.registerReceiver(
+            this,
+            usbPermissionReceiver,
+            android.content.IntentFilter(ACTION_USB_PERMISSION),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+
         CardStore.load(this)
         CardStore.info?.let { stored ->
             logLine(
@@ -329,14 +335,8 @@ class DriverStateActivity : AppCompatActivity() {
         }
         updateCardDataStrip()
 
-        val back = findViewById<Button>(R.id.backButton)
-        if (isTaskRoot) {
-            back.visibility = android.view.View.GONE
-        } else {
-            back.setOnClickListener { finish() }
-        }
         findViewById<Button>(R.id.dsConnectButton).setOnClickListener {
-            startActivity(Intent(this, MainActivity::class.java))
+            openConnectionMenu()
         }
         readCardButton.setOnClickListener { readCardCompact() }
         diagHeader.setOnClickListener {
@@ -2098,6 +2098,119 @@ class DriverStateActivity : AppCompatActivity() {
         }
     }
 
+    private val ACTION_USB_PERMISSION = "com.mistral.tacho.USB_PERMISSION"
+
+    private var pendingUsbDevice: android.hardware.usb.UsbDevice? = null
+
+    private val usbPermissionReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != ACTION_USB_PERMISSION) return
+            val dev = pendingUsbDevice
+            pendingUsbDevice = null
+            val granted = intent.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false)
+            if (granted && dev != null) runUsbCardRead(dev)
+            else logLine("Дозвіл на USB-кардридер не надано")
+        }
+    }
+
+    /** Підменю "З'єднання": тахограф (BLE), кардридер (USB), імпорт файлу. */
+    private fun openConnectionMenu() {
+        val usbManager = getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+        val reader = com.mistral.tacho.usb.UsbCardReader.findReader(usbManager)
+        val bleStatus = when {
+            deviceAddress == null -> "не вибрано"
+            lastRefreshTime != null -> "активне"
+            else -> "вибрано"
+        }
+        val usbStatus = when {
+            reader == null -> "не підключено"
+            !com.mistral.tacho.usb.UsbCardReader.hasPermission(usbManager, reader) -> "потрібен дозвіл"
+            else -> "готовий"
+        }
+        val items = arrayOf(
+            "\uD83D\uDCDF Тахограф (BLE) — $bleStatus",
+            "\uD83D\uDCB3 Кардридер (USB) — $usbStatus",
+            "\uD83D\uDCC4 Імпорт .ddd з файлу…"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("З'єднання")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startActivity(Intent(this, MainActivity::class.java))
+                    1 -> startUsbCardRead(reader)
+                    2 -> importLauncher.launch(arrayOf("*/*"))
+                }
+            }
+            .setNegativeButton("Закрити", null)
+            .show()
+    }
+
+    private fun startUsbCardRead(reader: android.hardware.usb.UsbDevice?) {
+        val usbManager = getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+        val dev = reader ?: com.mistral.tacho.usb.UsbCardReader.findReader(usbManager)
+        if (dev == null) {
+            logLine("USB-кардридер не знайдено — підключи ридер зі вставленою карткою водія")
+            android.widget.Toast.makeText(this, "Кардридер не знайдено", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!com.mistral.tacho.usb.UsbCardReader.hasPermission(usbManager, dev)) {
+            pendingUsbDevice = dev
+            val pi = android.app.PendingIntent.getBroadcast(
+                this, 0,
+                Intent(ACTION_USB_PERMISSION).setPackage(packageName),
+                android.app.PendingIntent.FLAG_MUTABLE
+            )
+            usbManager.requestPermission(dev, pi)
+            return
+        }
+        runUsbCardRead(dev)
+    }
+
+    private fun runUsbCardRead(dev: android.hardware.usb.UsbDevice) {
+        readCardButton.isEnabled = false
+        readProgress.visibility = android.view.View.VISIBLE
+        readProgress.isIndeterminate = true
+        readProgressText.visibility = android.view.View.VISIBLE
+        readProgressText.text = "Картридер: підготовка…"
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val payload = com.mistral.tacho.usb.UsbCardReader.readDriverCard(applicationContext, dev) { msg ->
+                    runOnUiThread { readProgressText.text = "Картридер: $msg" }
+                }
+                CardStore.save(applicationContext, payload)
+                logLine("Картку зчитано з кардридера: ${payload.size} Б")
+                try {
+                    CardStore.info = CardParser.parse(payload)
+                    logLine("Картка: ${CardStore.info?.fullName ?: "?"}, файлів: ${CardStore.info?.fileCount}")
+                } catch (e: Exception) {
+                    logLine("Розбір .ddd не вдався: ${e.message}")
+                }
+                runOnUiThread {
+                    readProgress.isIndeterminate = false
+                    readProgress.progress = readProgress.max
+                    readProgressText.text = "Готово: %.1f КБ".format(payload.size / 1024.0)
+                    try { renderCard() } catch (e: Exception) { logLine("Помилка показу картки: ${e.message}") }
+                    updateCardDataStrip()
+                    refresh()
+                }
+            } catch (e: Exception) {
+                logLine("Помилка кардридера: ${e.message}")
+                runOnUiThread {
+                    readProgress.isIndeterminate = false
+                    readProgress.visibility = android.view.View.GONE
+                    readProgressText.text = "Помилка кардридера"
+                    android.widget.Toast.makeText(
+                        this@DriverStateActivity,
+                        "Помилка кардридера: ${e.message}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                runOnUiThread { readCardButton.isEnabled = true }
+            }
+        }
+    }
+
     /** Смужка свіжості даних картки: коли зчитано і за який день показуємо аналітику. */
     private fun updateCardDataStrip() {
         val savedAt = CardStore.lastSavedAt(this)
@@ -2317,7 +2430,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         leftCell(glDailyLeftText, glDailySubText, if (dayUsed != null) st.dailyLeftMin else null, st.dailyLimitMin, "ДЕНЬ")
         leftCell(glWeeklyLeftText, glWeeklySubText, if (weekUsed != null) st.weeklyLeftMin else null, Regulation.WEEKLY, "ТИЖДЕНЬ")
-        leftCell(glTwoWeekLeftText, glTwoWeekSubText, if (twUsed != null) st.twoWeekLeftMin else null, Regulation.TWO_WEEK, "2 ТИЖНІ")
+        glActionText.text = st.options.firstOrNull() ?: ""
 
         // --- ЗМІНА СЬОГОДНІ ТА ЗАПАСИ ТИЖНЯ ---
         val driveLeftCandidates = listOfNotNull(st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin)
