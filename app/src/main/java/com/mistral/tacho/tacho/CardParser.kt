@@ -42,8 +42,11 @@ object CardParser {
     )
 
     /**
-     * Запис EF Places (Reg. 2016/799): [TimeReal:4][entryType:1][nation:1][region:1][odometer:3].
+     * Запис EF Places Gen2 (Reg. 2016/799 + G2v2): 21 байт —
+     * [TimeReal:4][entryType:1][nation:1][region:1][odometer:3][TimeReal2:4][GNSS/автентифікація:7].
      * Час — UTC; одометр — км (модуль 1 000 000); nation — NationNumeric.
+     * entryType: 0 = початок роботи, 1 = кінець роботи, 2 = завантаження, 3 = розвантаження.
+     * Перевірено на реальній картці (фаза 2, крок 21): маршрут PL/F/SLO/I/D збігається з поїздками.
      */
     data class PlaceRecord(
         val entryEpochSec: Long,
@@ -217,28 +220,49 @@ object CardParser {
         if (blocks.isEmpty()) return emptyList()
         var best: List<PlaceRecord> = emptyList()
         for ((gen2, block) in blocks.sortedBy { if (it.first) 0 else 1 }) {
-            val recs = ArrayList<PlaceRecord>()
-            var i = 4
-            while (i + 10 <= block.size) {
-                val ts = u32(block, i)
-                val et = (block[i + 4].toInt() and 0xFF)
-                val nat = (block[i + 5].toInt() and 0xFF)
-                val reg = (block[i + 6].toInt() and 0xFF)
-                val odo = (((block[i + 7].toLong() and 0xFF) shl 16) or
-                    ((block[i + 8].toLong() and 0xFF) shl 8) or
-                    (block[i + 9].toLong() and 0xFF)).toInt()
-                if (ts in 946684800L..(System.currentTimeMillis() / 1000 + 172800L) &&
-                    et <= 3 && odo in 0..999999 && nat != 0
-                ) {
-                    recs.add(PlaceRecord(ts, et, nat, nationNames[nat] ?: "", reg, odo))
-                }
-                i += 10
-            }
+            val recs = if (gen2) parseGen2Places(block) else parseGen1Places(block)
             if (recs.size > best.size) {
                 best = recs.sortedBy { it.entryEpochSec }
             }
         }
         return best
+    }
+
+    /** Gen2: 2-байтовий заголовок + записи по 21 байт, фаза 2 (перевірено на реальній картці). */
+    private fun parseGen2Places(block: ByteArray): List<PlaceRecord> {
+        val recs = ArrayList<PlaceRecord>()
+        var i = 2
+        while (i + 21 <= block.size) {
+            val rec = decodePlace(block, i)
+            if (rec != null) recs.add(rec)
+            i += 21
+        }
+        return recs
+    }
+
+    /** Gen1: 4-байтовий заголовок + записи по 10 байт (старі картки). */
+    private fun parseGen1Places(block: ByteArray): List<PlaceRecord> {
+        val recs = ArrayList<PlaceRecord>()
+        var i = 4
+        while (i + 10 <= block.size) {
+            val rec = decodePlace(block, i)
+            if (rec != null) recs.add(rec)
+            i += 10
+        }
+        return recs
+    }
+
+    private fun decodePlace(block: ByteArray, i: Int): PlaceRecord? {
+        val ts = u32(block, i)
+        val et = (block[i + 4].toInt() and 0xFF)
+        val nat = (block[i + 5].toInt() and 0xFF)
+        val reg = (block[i + 6].toInt() and 0xFF)
+        val odo = (((block[i + 7].toLong() and 0xFF) shl 16) or
+            ((block[i + 8].toLong() and 0xFF) shl 8) or
+            (block[i + 9].toLong() and 0xFF)).toInt()
+        val valid = ts in 946684800L..(System.currentTimeMillis() / 1000 + 172800L) &&
+            et <= 3 && odo in 0..999999 && nat != 0
+        return if (valid) PlaceRecord(ts, et, nat, nationNames[nat] ?: "", reg, odo) else null
     }
 
     /** Збирає блоки EF Places з TLV-потоку: (чи Gen2, payload). */

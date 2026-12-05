@@ -523,6 +523,27 @@ class DriverStateActivity : AppCompatActivity() {
         if (show) renderAnalysis()
     }
 
+    override fun onBackPressed() {
+        val inSection = detailsScroll.visibility == android.view.View.VISIBLE ||
+            weeklyScroll.visibility == android.view.View.VISIBLE ||
+            analysisScroll.visibility == android.view.View.VISIBLE ||
+            bordersScroll.visibility == android.view.View.VISIBLE
+        if (inSection) {
+            backToGlance()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    /** Повернення на головний екран «за кермом» з будь-якого розділу (системна кнопка «Назад»). */
+    private fun backToGlance() {
+        detailsScroll.visibility = android.view.View.GONE
+        weeklyScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = android.view.View.GONE
+        bordersScroll.visibility = android.view.View.GONE
+        glanceArea.visibility = android.view.View.VISIBLE
+    }
+
     /** Вкладка «Кордони»: маршрут з EF Places — країни, операції, одометр. */
     private fun showBorders(show: Boolean) {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
@@ -591,10 +612,22 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun entryLabel(et: Int): String = when (et) {
-        1 -> "\uD83D\uDDC0 завантаження"
-        2 -> "\uD83D\uDDC1 розвантаження"
-        3 -> "\uD83D\uDC6E інша операція"
+        0 -> "\u25B6 початок роботи"
+        1 -> "\uD83C\uDFC1 кінець роботи"
+        2 -> "\uD83D\uDDC0 завантаження"
+        3 -> "\uD83D\uDDC1 розвантаження"
         else -> "\uD83D\uDCCD точка маршруту"
+    }
+
+    private fun entryShort(et: Int, cal: java.util.Calendar, fmt: java.text.SimpleDateFormat): String {
+        val t = fmt.format(cal.time)
+        return when (et) {
+            0 -> "\u25B6 відкрив зміну $t"
+            1 -> "\uD83C\uDFC1 закрив зміну $t"
+            2 -> "\uD83D\uDDC0 завантаження $t"
+            3 -> "\uD83D\uDDC1 розвантаження $t"
+            else -> "\uD83D\uDCCD $t"
+        }
     }
 
     private fun renderBorders() {
@@ -638,22 +671,37 @@ class DriverStateActivity : AppCompatActivity() {
         addRow(bordersList, "Країн: ${countries.size} • Записів: ${sorted.size}",
             R.color.ds_text_dim, false, 12f)
 
-        addHeader(bordersList, "ХРОНОЛОГІЯ (свіжіші зверху)")
-        var prev: com.mistral.tacho.tacho.CardParser.PlaceRecord? = null
-        for (rec in sorted.asReversed()) {
-            bordersList.addView(placeCard(rec, prev, fmt))
-            prev = rec
+        // Записи з однаковим одометром = одне місце (закрив зміну ввечері + відкрив вранці).
+        val visits = ArrayList<MutableList<com.mistral.tacho.tacho.CardParser.PlaceRecord>>()
+        for (rec in sorted) {
+            val last = visits.lastOrNull()
+            if (last != null && last.last().odometerKm == rec.odometerKm &&
+                last.last().nation == rec.nation
+            ) {
+                last.add(rec)
+            } else {
+                visits.add(mutableListOf(rec))
+            }
         }
-        addRow(bordersList, "Джерело: EF Places картки водія. Тап на запис → лог того дня.",
+
+        addHeader(bordersList, "ХРОНОЛОГІЯ (свіжіші зверху)")
+        var prevVisit: List<com.mistral.tacho.tacho.CardParser.PlaceRecord>? = null
+        for (visit in visits.asReversed()) {
+            bordersList.addView(placeCard(visit, prevVisit, fmt))
+            prevVisit = visit
+        }
+        addRow(bordersList, "Джерело: EF Places картки водія. Тап на місце → лог того дня.",
             R.color.ds_text_dim, false, 11f)
     }
 
-    /** Графічна картка одного запису місця: країна, час, одометр, відстань. */
+    /** Графічна картка одного місця: країна, операції (відкриття/закриття зміни, вантажні), одометр. */
     private fun placeCard(
-        rec: com.mistral.tacho.tacho.CardParser.PlaceRecord,
-        prev: com.mistral.tacho.tacho.CardParser.PlaceRecord?,
+        visit: List<com.mistral.tacho.tacho.CardParser.PlaceRecord>,
+        prevVisit: List<com.mistral.tacho.tacho.CardParser.PlaceRecord>?,
         fmt: java.text.SimpleDateFormat
     ): View {
+        val rec = visit.first()
+        val lastRec = visit.last()
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -667,48 +715,66 @@ class DriverStateActivity : AppCompatActivity() {
         ).apply { setMargins(0, dp(4), 0, dp(4)) }
 
         val ua = nationUa[rec.nation]
-        val border = prev != null && prev.nation != rec.nation
+        val border = prevVisit != null && prevVisit.first().nation != rec.nation
+        val hasCargo = visit.any { it.entryType == 2 || it.entryType == 3 }
         val col = when {
             border -> R.color.ds_blue
-            rec.entryType == 1 || rec.entryType == 2 -> R.color.ds_green
-            else -> R.color.ds_text_dim
+            hasCargo -> R.color.ds_green
+            else -> R.color.ds_text
         }
 
         val title = TextView(this)
         title.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: (rec.nation.ifEmpty { "?" })}" +
-            "   ${entryLabel(rec.entryType)}"
+            (if (border) "  \uD83D\uDEC2 перетин кордону" else "")
         title.setTextColor(colorOf(col))
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         card.addView(title)
 
         val cal = java.util.Calendar.getInstance()
-        cal.timeInMillis = rec.entryEpochSec * 1000
+        val ops = visit.joinToString(" • ") {
+            cal.timeInMillis = it.entryEpochSec * 1000
+            entryShort(it.entryType, cal, fmt)
+        }
+        val opsTv = TextView(this)
+        opsTv.text = ops
+        opsTv.setTextColor(colorOf(R.color.ds_text))
+        opsTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        opsTv.fontFeatureSettings = "tnum"
+        card.addView(opsTv)
+
+        val calStart = java.util.Calendar.getInstance()
+        calStart.timeInMillis = rec.entryEpochSec * 1000
+        val calEnd = java.util.Calendar.getInstance()
+        calEnd.timeInMillis = lastRec.entryEpochSec * 1000
+        val range = if (visit.size > 1 && rec.entryEpochSec != lastRec.entryEpochSec) {
+            "${fmt.format(calStart.time)} → ${fmt.format(calEnd.time)}"
+        } else {
+            fmt.format(calStart.time)
+        }
         val time = TextView(this)
-        time.text = "${fmt.format(cal.time)} • одометр ${String.format("%,d", rec.odometerKm).replace(',', ' ')} км"
-        time.setTextColor(colorOf(R.color.ds_text))
+        time.text = "$range • одометр ${String.format("%,d", rec.odometerKm).replace(',', ' ')} км"
+        time.setTextColor(colorOf(R.color.ds_text_dim))
         time.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
         time.fontFeatureSettings = "tnum"
         card.addView(time)
 
-        if (prev != null) {
-            var delta = rec.odometerKm - prev.odometerKm
+        if (prevVisit != null) {
+            var delta = rec.odometerKm - prevVisit.first().odometerKm
             if (delta < -500000) delta += 1000000
             else if (delta > 500000) delta -= 1000000
-            val sub = TextView(this)
-            sub.text = if (border) {
-                "\uD83D\uDEC2 перетин кордону • +$delta км від попередньої операції"
-            } else {
-                "+$delta км від попередньої операції"
+            if (delta > 0) {
+                val sub = TextView(this)
+                sub.text = "+$delta км від попереднього місця"
+                sub.setTextColor(colorOf(R.color.ds_text_dim))
+                sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                sub.fontFeatureSettings = "tnum"
+                card.addView(sub)
             }
-            sub.setTextColor(colorOf(if (border) R.color.ds_blue else R.color.ds_text_dim))
-            sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            sub.fontFeatureSettings = "tnum"
-            card.addView(sub)
         }
 
-        val dayKey = cal.get(java.util.Calendar.YEAR) * 10000 +
-            (cal.get(java.util.Calendar.MONTH) + 1) * 100 + cal.get(java.util.Calendar.DAY_OF_MONTH)
+        val dayKey = calStart.get(java.util.Calendar.YEAR) * 10000 +
+            (calStart.get(java.util.Calendar.MONTH) + 1) * 100 + calStart.get(java.util.Calendar.DAY_OF_MONTH)
         card.setOnClickListener { openAnalysisDay(dayKey) }
         return card
     }
@@ -862,10 +928,11 @@ class DriverStateActivity : AppCompatActivity() {
 
         if (!full) {
             val debt = 2700 - w.restLikeMinutes
-            val repaid = entries.any { it.key > w.key && it.restLikeMinutes >= 2700 + debt }
+            // Компенсація боргу: доплата до будь-якого пізнішого відпочинку ≥ 9:00 (ст. 8.2).
+            val repaid = entries.any { it.key > w.key && it.finished && it.restLikeMinutes >= 540 + debt }
             val dl = weeklyDeadlineKey(w.key)
-            addRow(card, "Борг ${Regulation.hm(debt)} • віддати до ${weeklyDate(dl)} • " +
-                if (repaid) "ймовірно віддано" else "звір з видруком", R.color.ds_amber, false, 12f)
+            addRow(card, "Борг ${Regulation.hm(debt)} — додати до відпочинку ≥9:00 • до ~${weeklyDate(dl)} • " +
+                if (repaid) "ймовірно віддано" else "не віддано", R.color.ds_amber, false, 12f)
         }
         card.setOnClickListener { openAnalysisDay(w.key) }
         return card
@@ -1013,22 +1080,31 @@ class DriverStateActivity : AppCompatActivity() {
             val issues = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0).toMutableList()
             val markers = ArrayList<Int>()
             for (r in restByEnd[d.key].orEmpty()) {
+                // Порівнюємо rest+«невідомо»: хвилини без карти вночі — це стоянка, а не порушення.
                 when {
-                    r.minutes in 540..659 -> {
-                        issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.minutes)} (дев'ятка)")
+                    r.restLikeMinutes in 540..659 -> {
+                        issues.add(R.color.ds_amber to "\uD83D\uDECF скорочений відпочинок ${Regulation.hm(r.restLikeMinutes)} (дев'ятка)")
                         markers.add(colorOf(R.color.ds_amber))
                     }
-                    r.minutes < 660 && r.minutes >= 180 ->
-                        issues.add(R.color.ds_red to "\uD83D\uDECF відпочинок ${Regulation.hm(r.minutes)} — менше 9:00 (ст. 8.2)")
-                    r.minutes < 180 ->
-                        issues.add(R.color.ds_amber to "\uD83D\uDECF короткий відпочинок ${Regulation.hm(r.minutes)} на межі доби — перевір розбитий 3+9")
+                    r.restLikeMinutes < 540 && r.restLikeMinutes >= 180 ->
+                        issues.add(R.color.ds_red to "\uD83D\uDECF відпочинок ${Regulation.hm(r.restLikeMinutes)} — менше 9:00 (ст. 8.2)")
+                    r.restLikeMinutes < 180 ->
+                        issues.add(R.color.ds_amber to "\uD83D\uDECF короткий відпочинок ${Regulation.hm(r.restLikeMinutes)} на межі доби — перевір розбитий 3+9")
                 }
-                if (r.minutes >= 1440) markers.add(colorOf(R.color.ds_blue))
+                if (r.restLikeMinutes >= 1440) markers.add(colorOf(R.color.ds_blue))
             }
             if (d.drivingMinutes > 540) markers.add(colorOf(R.color.ds_orange))
             val hasRed = issues.any { it.first == R.color.ds_red }
             val hasAmber = issues.any { it.first == R.color.ds_amber }
-            out.add(DayAnalysis(d.key, if (hasRed) 2 else if (hasAmber) 1 else 0, markers, issues, d))
+            val nineRows = issues.filter { it.second.contains("дев'ятка") }
+            val nineOnly = !hasRed && nineRows.isNotEmpty() && issues.size == nineRows.size
+            out.add(
+                DayAnalysis(
+                    d.key,
+                    if (hasRed) 2 else if (nineOnly) 3 else if (hasAmber) 1 else 0,
+                    markers, issues, d
+                )
+            )
         }
         return out to weekTens
     }
@@ -1075,16 +1151,19 @@ class DriverStateActivity : AppCompatActivity() {
         val colors = HashMap<Int, Int>()
         val markers = HashMap<Int, List<Int>>()
         val dim = HashSet<Int>()
+        val halfDays = HashSet<Int>()
         for (info in infos) {
             if (info.key / 100 != monthPrefix / 100) continue
             val day = info.key % 100
             colors[day] = when (info.severity) {
                 2 -> colorOf(R.color.ds_red)
-                1 -> colorOf(R.color.ds_amber)
+                1, 3 -> colorOf(R.color.ds_amber)
                 else -> colorOf(R.color.ds_green)
             }
+            if (info.severity == 3) halfDays.add(day)
             markers[day] = info.markers
-            if (filterMode != 0 && info.severity != filterMode - 1) dim.add(day)
+            val eff = if (info.severity == 3) 0 else info.severity
+            if (filterMode != 0 && eff != filterMode - 1) dim.add(day)
         }
         if (selectedDayKey / 100 != monthPrefix / 100) {
             selectedDayKey = infos.firstOrNull { it.key / 100 == monthPrefix / 100 }?.key ?: 0
@@ -1096,7 +1175,7 @@ class DriverStateActivity : AppCompatActivity() {
         analysisCalendar.setData(
             analysisYear, analysisMonth0, colors, markers,
             if (selectedDayKey != 0) selectedDayKey % 100 else 0,
-            dim
+            dim, halfDays
         )
         analysisCalendar.onDayClick = { day ->
             selectedDayKey = monthPrefix + day
@@ -1164,7 +1243,8 @@ class DriverStateActivity : AppCompatActivity() {
         }
         analysisDayCard.visibility = android.view.View.VISIBLE
         val d = info.day
-        if (filterMode != 0 && info.severity != filterMode - 1) {
+        val effSev = if (info.severity == 3) 0 else info.severity
+        if (filterMode != 0 && effSev != filterMode - 1) {
             dsDayTitle.text = "День схований фільтром — натисни «Усі»"
             dsDayTitle.setTextColor(colorOf(R.color.ds_text_dim))
             dsDayStrip.timeline = null
@@ -1177,18 +1257,19 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
             2 -> "✖ порушення"
             1 -> "⚠ зауваження"
+            3 -> "\uD83D\uDECF дев'ятка"
             else -> "✓ чисто"
         }
         dsDayTitle.setTextColor(
             colorOf(
                 when (info.severity) {
                     2 -> R.color.ds_red
-                    1 -> R.color.ds_amber
+                    1, 3 -> R.color.ds_amber
                     else -> R.color.ds_green
                 }
             )
         )
-        dsDayStrip.timeline = d.timeline
+        dsDayStrip.visibility = android.view.View.GONE
 
         dsDayLegendRow.removeAllViews()
         legendChip(dsDayLegendRow, R.color.ds_legend_drive, "водіння")
@@ -1220,13 +1301,70 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         dsDayEvents.removeAllViews()
-        for (e in dayEvents(d.timeline)) {
-            addRow(
-                dsDayEvents,
-                String.format("%02d:%02d\u2013%02d:%02d  %s", e.start / 60, e.start % 60, e.end / 60, e.end % 60, e.label),
-                e.colorRes, false, 13f
-            )
+        val tl = com.mistral.tacho.ui.DayTimelineView(this)
+        tl.setSegments(
+            daySegments(d.timeline).map {
+                com.mistral.tacho.ui.DayTimelineView.Seg(it.start, it.end, it.label, colorOf(it.colorRes))
+            }
+        )
+        tl.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        dsDayEvents.addView(tl)
+    }
+
+    /** Позначки відкриття/закриття зміни з EF Places (початок/кінець роботи). */
+    private fun addShiftMarkerRow(dayKey: Int) {
+        val places = CardStore.info?.places.orEmpty()
+        if (places.isEmpty()) return
+        val cal = java.util.Calendar.getInstance()
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        var opened: Long? = null
+        var closed: Long? = null
+        for (p in places) {
+            cal.timeInMillis = p.entryEpochSec * 1000
+            val k = cal.get(java.util.Calendar.YEAR) * 10000 +
+                (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+                cal.get(java.util.Calendar.DAY_OF_MONTH)
+            if (k != dayKey) continue
+            if (p.entryType == 0) {
+                if (opened == null || p.entryEpochSec < opened) opened = p.entryEpochSec
+            } else if (p.entryType == 1) {
+                if (closed == null || p.entryEpochSec > closed) closed = p.entryEpochSec
+            }
         }
+        if (opened == null && closed == null) return
+        val sb = StringBuilder("\uD83D\uDD52 Зміна (запис картки): ")
+        if (opened != null) sb.append("відкрита ").append(fmt.format(java.util.Date(opened)))
+        if (opened != null && closed != null) sb.append(" • ")
+        if (closed != null) sb.append("закрита ").append(fmt.format(java.util.Date(closed)))
+        addRow(dsDayIssues, sb.toString(), R.color.ds_accent, false, 13f)
+    }
+
+    private class DaySeg(val start: Int, val end: Int, val label: String, val colorRes: Int)
+
+    /** Усі інтервали дня від 15 хв (без стиснення нічного відпочинку) для вертикального графа. */
+    private fun daySegments(tl: IntArray): List<DaySeg> {
+        val out = ArrayList<DaySeg>()
+        var m = 0
+        while (m < 1440) {
+            val t = tl[m]
+            var end = m
+            while (end < 1440 && tl[end] == t) end++
+            val len = end - m
+            if (t in 0..3 && len >= 15) {
+                val (label, col) = when (t) {
+                    3 -> "\uD83D\uDE9B водіння" to R.color.ds_legend_drive
+                    2 -> "\uD83D\uDD27 робота" to R.color.ds_legend_work
+                    1 -> "\uD83D\uDCCB готовність" to R.color.ds_legend_avail
+                    else -> "\uD83D\uDECF відпочинок" to R.color.ds_legend_rest
+                }
+                out.add(DaySeg(m, end, "$label ${Regulation.hm(len)}", col))
+            }
+            m = end
+        }
+        return out
     }
 
     private fun legendChip(row: LinearLayout, colorRes: Int, label: String) {

@@ -202,15 +202,18 @@ object CardAnalytics {
                 val prev = locals[i - 1]
                 val diffDays =
                     ((calendarOf(d.key).timeInMillis - calendarOf(prev.key).timeInMillis) / 86_400_000L).toInt()
-                if (diffDays == 1) {
+                if (diffDays >= 1) {
+                    // Дні без записів (картка не в тахографі) — у складі міжзмінного відпочинку.
+                    // Без цього тижневий відпочинок дробиться на фрагменти і породжує фіктивні борги.
+                    val gapDays = diffDays - 1
                     val tr = trailingRest(prev.timeline)
                     val ld = leadingRest(d.timeline)
-                    val r = tr + ld
+                    val r = tr + gapDays * 1440 + ld
                     if (r > 0) {
-                        val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
+                        val rl = trailingRestLike(prev.timeline) + gapDays * 1440 + leadingRestLike(d.timeline)
                         rests.add(RestEntry(d.key, r, rl, hasActivityAfter(d.timeline, ld)))
                     } else {
-                        val rl = trailingRestLike(prev.timeline) + leadingRestLike(d.timeline)
+                        val rl = trailingRestLike(prev.timeline) + gapDays * 1440 + leadingRestLike(d.timeline)
                         if (rl >= 720) {
                             rests.add(RestEntry(d.key, 0, rl, hasActivityAfter(d.timeline, leadingRestLike(d.timeline))))
                         }
