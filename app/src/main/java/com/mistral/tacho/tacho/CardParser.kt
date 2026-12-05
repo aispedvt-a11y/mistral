@@ -320,7 +320,7 @@ object CardParser {
 
         val seen = HashSet<Int>()
         var guard = 0
-        while (guard++ < 64) {
+        while (guard++ < 400) {
             if (pos < 0 || pos + 12 > buf.size) break
             if (!seen.add(pos)) break
             val prevLen = be16(buf, pos)

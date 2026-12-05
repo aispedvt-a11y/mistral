@@ -972,9 +972,12 @@ class DriverStateActivity : AppCompatActivity() {
         }
     }
 
-    /** Перевірки одного дня за таймлайном. Повертає пари (колір, текст). */
-    private fun analyzeDayIssues(d: CardAnalytics.LocalDay, tensThisWeek: Int): List<Pair<Int, String>> {
+    private class DayCheck(val issues: List<Pair<Int, String>>, val marks: List<Pair<Int, Int>>)
+
+    /** Перевірки одного дня за таймлайном + позначки хвилин порушень для графіка. */
+    private fun analyzeDayIssues(d: CardAnalytics.LocalDay, tensThisWeek: Int): DayCheck {
         val out = ArrayList<Pair<Int, String>>()
+        val marks = ArrayList<Pair<Int, Int>>()
         val tl = d.timeline
 
         if (d.drivingMinutes > 600) {
@@ -986,7 +989,6 @@ class DriverStateActivity : AppCompatActivity() {
 
         var driveAcc = 0
         var restAcc = 0
-        var flagged = false
         var m = 0
         while (m < 1440) {
             when (tl[m]) {
@@ -1000,43 +1002,54 @@ class DriverStateActivity : AppCompatActivity() {
                     continue
                 }
             }
-            if (driveAcc > 270 && !flagged) {
-                out.add(R.color.ds_red to "понад 4:30 водіння без перерви 45 хв (ст. 7)")
-                flagged = true
-            }
+            if (driveAcc == 271) marks.add(m to R.color.ds_red)
             m++
         }
+        if (marks.isNotEmpty()) {
+            out.add(R.color.ds_red to "понад 4:30 водіння без перерви 45 хв (ст. 7)")
+        }
 
-        var first = -1
-        var last = -1
+        var work = 0
+        var pause = 0
         for (i in 0 until 1440) {
-            if (tl[i] in 1..3) {
-                if (first < 0) first = i
-                last = i
+            when (tl[i]) {
+                2, 3 -> { work++; pause = 0 }
+                0, 1 -> { pause++; if (pause >= 30) work = 0 }
             }
+            if (work == 361) marks.add(i to R.color.ds_orange)
         }
-        if (first >= 0) {
-            val duty = last + 1 - first
-            if (duty > 900) {
-                out.add(R.color.ds_red to "зміна ${Regulation.hm(duty)} — понад 15:00")
-            } else if (duty > 780) {
-                out.add(R.color.ds_amber to "зміна ${Regulation.hm(duty)} — понад 13:00 (ст. 12.2)")
-            }
-            var work = 0
-            var pause = 0
-            var workFlagged = false
-            for (i in 0 until 1440) {
-                when (tl[i]) {
-                    2, 3 -> { work++; pause = 0 }
-                    0, 1 -> { pause++; if (pause >= 30) work = 0 }
-                }
-                if (work > 360 && !workFlagged) {
-                    out.add(R.color.ds_amber to "понад 6:00 роботи без паузи 30 хв (2002/15/EC)")
-                    workFlagged = true
+        if (marks.any { it.second == R.color.ds_orange }) {
+            out.add(R.color.ds_amber to "понад 6:00 роботи без паузи 30 хв (2002/15/EC)")
+        }
+
+        var segFirst = -1
+        var segLast = -1
+        var restRun = 0
+        fun closeSegment() {
+            if (segFirst >= 0 && segLast >= segFirst) {
+                val duty = segLast + 1 - segFirst
+                if (duty > 900) {
+                    out.add(R.color.ds_red to "зміна ${Regulation.hm(duty)} — понад 15:00")
+                } else if (duty > 780) {
+                    out.add(R.color.ds_amber to "зміна ${Regulation.hm(duty)} — понад 13:00 (ст. 12.2)")
                 }
             }
+            segFirst = -1
+            segLast = -1
         }
-        return out
+        for (i in 0 until 1440) {
+            val v = tl[i]
+            if (v in 1..3) {
+                if (segFirst < 0) segFirst = i
+                segLast = i
+                restRun = 0
+            } else if (v == 0) {
+                restRun++
+                if (restRun >= 180) closeSegment()
+            }
+        }
+        closeSegment()
+        return DayCheck(out, marks)
     }
 
     private class DayAnalysis(
@@ -1044,7 +1057,9 @@ class DriverStateActivity : AppCompatActivity() {
         val severity: Int,
         val markers: List<Int>,
         val issues: List<Pair<Int, String>>,
-        val day: CardAnalytics.LocalDay
+        val day: CardAnalytics.LocalDay,
+        val marks: List<Pair<Int, Int>> = emptyList(),
+        val halfMask: Int = 0
     )
 
     private class DayEvent(val start: Int, val end: Int, val label: String, val colorRes: Int)
@@ -1077,7 +1092,9 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val out = ArrayList<DayAnalysis>()
         for (d in locals) {
-            val issues = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0).toMutableList()
+            val chk = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0)
+            val issues = chk.issues.toMutableList()
+            val marks = chk.marks
             val markers = ArrayList<Int>()
             for (r in restByEnd[d.key].orEmpty()) {
                 // Порівнюємо rest+«невідомо»: хвилини без карти вночі — це стоянка, а не порушення.
@@ -1097,12 +1114,17 @@ class DriverStateActivity : AppCompatActivity() {
             val hasRed = issues.any { it.first == R.color.ds_red }
             val hasAmber = issues.any { it.first == R.color.ds_amber }
             val nineRows = issues.filter { it.second.contains("дев'ятка") }
-            val nineOnly = !hasRed && nineRows.isNotEmpty() && issues.size == nineRows.size
+            val shiftRows = issues.filter { it.second.contains("понад 13:00") }
+            var halfMask = 0
+            if (!hasRed && issues.size == nineRows.size + shiftRows.size) {
+                if (nineRows.isNotEmpty()) halfMask = halfMask or 1
+                if (shiftRows.isNotEmpty()) halfMask = halfMask or 2
+            }
             out.add(
                 DayAnalysis(
                     d.key,
-                    if (hasRed) 2 else if (nineOnly) 3 else if (hasAmber) 1 else 0,
-                    markers, issues, d
+                    if (hasRed) 2 else if (halfMask != 0) 3 else if (hasAmber) 1 else 0,
+                    markers, issues, d, marks, halfMask
                 )
             )
         }
@@ -1151,7 +1173,7 @@ class DriverStateActivity : AppCompatActivity() {
         val colors = HashMap<Int, Int>()
         val markers = HashMap<Int, List<Int>>()
         val dim = HashSet<Int>()
-        val halfDays = HashSet<Int>()
+        val halfDays = HashMap<Int, Int>()
         for (info in infos) {
             if (info.key / 100 != monthPrefix / 100) continue
             val day = info.key % 100
@@ -1160,7 +1182,7 @@ class DriverStateActivity : AppCompatActivity() {
                 1, 3 -> colorOf(R.color.ds_amber)
                 else -> colorOf(R.color.ds_green)
             }
-            if (info.severity == 3) halfDays.add(day)
+            if (info.halfMask != 0) halfDays[day] = info.halfMask
             markers[day] = info.markers
             val eff = if (info.severity == 3) 0 else info.severity
             if (filterMode != 0 && eff != filterMode - 1) dim.add(day)
@@ -1257,7 +1279,11 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
             2 -> "✖ порушення"
             1 -> "⚠ зауваження"
-            3 -> "\uD83D\uDECF дев'ятка"
+            3 -> when {
+                info.halfMask == 3 -> "\uD83D\uDECF \u0434\u0435\u0432'\u044f\u0442\u043a\u0430 + \u0437\u043c\u0456\u043d\u0430 13+"
+                info.halfMask and 2 != 0 -> "\uD83D\uDE9B \u0437\u043c\u0456\u043d\u0430 13+"
+                else -> "\uD83D\uDECF \u0434\u0435\u0432'\u044f\u0442\u043a\u0430"
+            }
             else -> "✓ чисто"
         }
         dsDayTitle.setTextColor(
@@ -1277,15 +1303,7 @@ class DriverStateActivity : AppCompatActivity() {
         legendChip(dsDayLegendRow, R.color.ds_legend_avail, "готовність")
         legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
 
-        var firstAct = -1
-        var lastAct = -1
-        for (i in 0 until 1440) {
-            if (d.timeline[i] in 1..3) {
-                if (firstAct < 0) firstAct = i
-                lastAct = i
-            }
-        }
-        val duty = if (firstAct >= 0) lastAct + 1 - firstAct else 0
+        val duty = longestDuty(d.timeline)
         dsDayStatsRow.removeAllViews()
         statCell(dsDayStatsRow, "\uD83D\uDE9B", Regulation.hm(d.drivingMinutes), "їзда", R.color.ds_green)
         statCell(dsDayStatsRow, "\uD83D\uDD27", Regulation.hm(d.workMinutes), "робота", R.color.ds_orange)
@@ -1307,11 +1325,38 @@ class DriverStateActivity : AppCompatActivity() {
                 com.mistral.tacho.ui.DayTimelineView.Seg(it.start, it.end, it.label, colorOf(it.colorRes))
             }
         )
+        tl.setMarks(info.marks.map { it.first to colorOf(it.second) })
         tl.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
         dsDayEvents.addView(tl)
+    }
+
+    /** Найдовша робоча зміна дня: сегменти, розділені відпочинком 3+ годин. */
+    private fun longestDuty(tl: IntArray): Int {
+        var segFirst = -1
+        var segLast = -1
+        var restRun = 0
+        var best = 0
+        fun close() {
+            if (segFirst >= 0 && segLast >= segFirst) best = maxOf(best, segLast + 1 - segFirst)
+            segFirst = -1
+            segLast = -1
+        }
+        for (i in 0 until 1440) {
+            val v = tl[i]
+            if (v in 1..3) {
+                if (segFirst < 0) segFirst = i
+                segLast = i
+                restRun = 0
+            } else if (v == 0) {
+                restRun++
+                if (restRun >= 180) close()
+            }
+        }
+        close()
+        return best
     }
 
     /** Позначки відкриття/закриття зміни з EF Places (початок/кінець роботи). */

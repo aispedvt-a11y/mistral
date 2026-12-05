@@ -3,6 +3,7 @@ package com.mistral.tacho.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -28,9 +29,11 @@ class CalendarGridView @JvmOverloads constructor(
     private var dayColors: Map<Int, Int> = emptyMap()
     private var dayMarkers: Map<Int, List<Int>> = emptyMap()
     private var dimDays: Set<Int> = emptySet()
-    /** Дні, намальовані напівзаповненими (наприклад, день лише з дев'яткою). */
-    private var halfDays: Set<Int> = emptySet()
+    /** Дні з напівзаповненням по діагоналі: біт 1 = дев'ятка (нижньо-правий кут), біт 2 = зміна 13+ (верхньо-лівий). */
+    private var halfDays: Map<Int, Int> = emptyMap()
     private val halfPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val triPath = Path()
+    private val clipPath = Path()
 
     private val d = resources.displayMetrics.density
     private val cellH = 40f * d
@@ -61,7 +64,7 @@ class CalendarGridView @JvmOverloads constructor(
         markers: Map<Int, List<Int>>,
         selected: Int,
         dim: Set<Int>,
-        half: Set<Int> = emptySet()
+        half: Map<Int, Int> = emptyMap()
     ) {
         val c = Calendar.getInstance()
         c.clear()
@@ -109,15 +112,38 @@ class CalendarGridView @JvmOverloads constructor(
             cellPaint.color = dayColors[day] ?: 0xFF232E3A.toInt()
             if (day in dimDays) cellPaint.alpha = 60
             else cellPaint.alpha = 255
-            if (day in halfDays) {
-                // Напівзаповнена плитка: темна основа + жовта нижня половина.
+            if ((halfDays[day] ?: 0) != 0) {
+                // Діагональне напівзаповнення: темна основа + трикутники від кутів.
                 cellPaint.color = 0xFF232E3A.toInt()
+                cellPaint.alpha = 255
                 canvas.drawRoundRect(rect, 8f * d, 8f * d, cellPaint)
-                val halfTop = top + (bottom - top) * 0.45f
+                val mask = halfDays[day] ?: 0
+                clipPath.reset()
+                clipPath.addRoundRect(rect, 8f * d, 8f * d, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(clipPath)
+                if (mask and 1 != 0) {
+                    halfPaint.color = dayColors[day] ?: 0xFFFBBF24.toInt()
+                    halfPaint.alpha = if (day in dimDays) 60 else 255
+                    triPath.reset()
+                    triPath.moveTo(right, top)
+                    triPath.lineTo(right, bottom)
+                    triPath.lineTo(left, bottom)
+                    triPath.close()
+                    canvas.drawPath(triPath, halfPaint)
+                }
+                if (mask and 2 != 0) {
+                    halfPaint.color = 0xFFFB923C.toInt()
+                    halfPaint.alpha = if (day in dimDays) 60 else 255
+                    triPath.reset()
+                    triPath.moveTo(left, top)
+                    triPath.lineTo(right, top)
+                    triPath.lineTo(left, bottom)
+                    triPath.close()
+                    canvas.drawPath(triPath, halfPaint)
+                }
+                canvas.restore()
                 halfPaint.color = dayColors[day] ?: 0xFFFBBF24.toInt()
-                halfPaint.alpha = if (day in dimDays) 60 else 255
-                val halfRect = RectF(left, halfTop, right, bottom)
-                canvas.drawRect(halfRect, halfPaint)
                 halfPaint.alpha = 255
                 halfPaint.style = Paint.Style.STROKE
                 halfPaint.strokeWidth = 1.5f * d

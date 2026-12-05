@@ -63,7 +63,7 @@ object CardAnalytics {
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
 
     private fun formatKey(key: Int): String =
-        String.format("%02d.%02d.%04d", key / 10000, (key / 100) % 100, key % 10000)
+        String.format("%02d.%02d.%04d", key % 100, (key / 100) % 100, key / 10000)
 
     private fun calendarOf(key: Int): Calendar {
         val c = Calendar.getInstance()
@@ -195,53 +195,56 @@ object CardAnalytics {
         val rests = ArrayList<RestEntry>()
         if (locals.isEmpty()) return rests
 
+        // Зшита хронологія локальних хвилин: дні без записів = «невідомо» (-1), теж відпочинкоподібне.
+        // Довгий вихідний (пт вечір → нд/пн) = ОДИН ланцюг, а не фрагменти по днях —
+        // інакше останній фрагмент виглядає як скорочений тижневий з фіктивним боргом.
+        val byDay = HashMap<Long, IntArray>()
+        for (d in locals) byDay[epochDayOf(d.key)] = d.timeline
+        val firstDay = epochDayOf(locals.first().key)
+        val lastDay = epochDayOf(locals.last().key)
 
-        for (i in locals.indices) {
-            val d = locals[i]
-            if (i > 0) {
-                val prev = locals[i - 1]
-                val diffDays =
-                    ((calendarOf(d.key).timeInMillis - calendarOf(prev.key).timeInMillis) / 86_400_000L).toInt()
-                if (diffDays >= 1) {
-                    // Дні без записів (картка не в тахографі) — у складі міжзмінного відпочинку.
-                    // Без цього тижневий відпочинок дробиться на фрагменти і породжує фіктивні борги.
-                    val gapDays = diffDays - 1
-                    val tr = trailingRest(prev.timeline)
-                    val ld = leadingRest(d.timeline)
-                    val r = tr + gapDays * 1440 + ld
-                    if (r > 0) {
-                        val rl = trailingRestLike(prev.timeline) + gapDays * 1440 + leadingRestLike(d.timeline)
-                        rests.add(RestEntry(d.key, r, rl, hasActivityAfter(d.timeline, ld)))
-                    } else {
-                        val rl = trailingRestLike(prev.timeline) + gapDays * 1440 + leadingRestLike(d.timeline)
-                        if (rl >= 720) {
-                            rests.add(RestEntry(d.key, 0, rl, hasActivityAfter(d.timeline, leadingRestLike(d.timeline))))
-                        }
-                    }
-                }
+        var runStart = -1L
+        var realRest = 0
+
+        fun closeRun(absEnd: Long, finished: Boolean) {
+            val len = (absEnd - runStart).toInt()
+            if (len >= 180 && len <= 3 * 1440) {
+                rests.add(
+                    RestEntry(
+                        keyOfEpochDay(Math.floorDiv(absEnd - 1, 1440L)),
+                        realRest, len, finished
+                    )
+                )
             }
+            runStart = -1L
         }
 
-        // Відпочинки всередині доби (не через північ): суцільні ділянки rest >= 540 хв.
-        // Ділянки, що торкаються 00:00/23:59, пропускаємо — їх вже враховано вище
-        // разом із сусіднім локальним днем.
-        for (i in locals.indices) {
-            val d = locals[i]
-            var start = -1
+        for (day in firstDay..lastDay) {
+            val tl = byDay[day]
+            if (tl == null) {
+                // День без записів = розрив даних картки, а не відпочинок: розриваємо ланку.
+                if (runStart >= 0) closeRun(day * 1440L, true)
+                continue
+            }
             for (m in 0 until 1440) {
-                if (d.timeline[m] == 0) {
-                    if (start < 0) start = m
-                } else {
-                    if (start > 0 && m - start >= 540) {
-                        rests.add(RestEntry(d.key, m - start, m - start, true))
+                val abs = day * 1440L + m
+                val v = tl[m]
+                if (v == 0 || v == -1) {
+                    if (runStart < 0) {
+                        runStart = abs
+                        realRest = 0
                     }
-                    start = -1
+                    if (v == 0) realRest++
+                } else {
+                    if (runStart >= 0) closeRun(abs, true)
                 }
             }
         }
-        rests.sortBy { it.key }
+        if (runStart >= 0) closeRun((lastDay + 1) * 1440L, false)
         return rests
     }
+
+    private fun epochDayOf(key: Int): Long = calendarOf(key).timeInMillis / 86_400_000L
 
     fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
         val locals = localDays(dailies)
@@ -279,7 +282,7 @@ object CardAnalytics {
         for (r in rests) {
             if (r.restLikeMinutes >= 1440 && r.finished) {
                 reducedRests = 0 // тижневий відпочинок (45 год або скорочений 24 год) — лічильник скидається
-            } else if (r.finished && r.minutes >= 540 && r.minutes < 660) {
+            } else if (r.finished && r.restLikeMinutes >= 540 && r.restLikeMinutes < 660 && r.minutes >= 450) {
                 // Скорочений добовий відпочинок 9:00..10:59 — витрачає одну з трьох дев'яток.
                 // Кожен завершений такий відпочинок рахується, як і в тахографа: підтверджено
                 // реальним .ddd (01.12 10:11 і 02.12 9:03 — скорочені; ніч 03→04.12 з карткою
