@@ -16,7 +16,10 @@ import java.net.URL
  */
 object AppUpdater {
     const val APK_URL =
-        "https://github.com/aispedvt-a11y/mistral/raw/vibe/card-transfer-credits-d436be/app-debug.apk"
+        "https://github.com/aispedvt-a11y/mistral/releases/download/latest/app-debug.apk"
+
+    private const val RELEASE_API =
+        "https://api.github.com/repos/aispedvt-a11y/mistral/releases/tags/latest"
 
     private const val PREFS = "app_update"
     private const val KEY_ETAG = "latest_etag"
@@ -29,18 +32,28 @@ object AppUpdater {
             .edit().putString(KEY_ETAG, etag).apply()
     }
 
-    /** ETag свіжого APK або null (немає мережі / репозиторій недоступний). */
+    /**
+     * Токен свіжого APK (asset updated_at з GitHub API) або null.
+     * API не редіректить — на відміну від HEAD releases/download, який ламав перевірку.
+     */
     suspend fun latestETag(): String? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(APK_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "HEAD"
+            conn = (URL(RELEASE_API).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "MistralTacho")
             }
-            if (conn.responseCode == 200) conn.getHeaderField("ETag")?.trim('"') else null
+            if (conn.responseCode == 200) {
+                val body = conn.inputStream.use { it.readBytes().decodeToString() }
+                Regex("\"updated_at\"\\s*:\\s*\"([^\"]+)\"").findAll(body)
+                    .mapNotNull { it.groupValues.getOrNull(1) }
+                    .maxOrNull()
+            } else {
+                null
+            }
         } catch (_: Exception) {
             null
         } finally {

@@ -107,6 +107,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var analysisCalendar: CalendarGridView
     private lateinit var analysisDayCard: android.view.View
     private lateinit var dsMonthTitle: TextView
+    private lateinit var dsMonthSummary: LinearLayout
     private lateinit var dsDayTitle: TextView
     private lateinit var dsDayStrip: ActivityStripView
     private lateinit var dsDayLegendRow: LinearLayout
@@ -273,24 +274,15 @@ class DriverStateActivity : AppCompatActivity() {
         analysisCalendar = findViewById(R.id.analysisCalendar)
         analysisDayCard = findViewById(R.id.analysisDayCard)
         dsMonthTitle = findViewById(R.id.dsMonthTitle)
+        dsMonthSummary = findViewById(R.id.dsMonthSummary)
         dsDayTitle = findViewById(R.id.dsDayTitle)
         dsDayStrip = findViewById(R.id.dsDayStrip)
         dsDayLegendRow = findViewById(R.id.dsDayLegendRow)
         dsDayStatsRow = findViewById(R.id.dsDayStatsRow)
         dsDayIssues = findViewById(R.id.dsDayIssues)
         dsDayEvents = findViewById(R.id.dsDayEvents)
-        findViewById<Button>(R.id.dsMonthPrev).setOnClickListener {
-            analysisMonth0--
-            if (analysisMonth0 < 0) { analysisMonth0 = 11; analysisYear-- }
-            selectedDayKey = 0
-            if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
-        }
-        findViewById<Button>(R.id.dsMonthNext).setOnClickListener {
-            analysisMonth0++
-            if (analysisMonth0 > 11) { analysisMonth0 = 0; analysisYear++ }
-            selectedDayKey = 0
-            if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
-        }
+        findViewById<Button>(R.id.dsMonthPrev).setOnClickListener { shiftMonth(-1) }
+        findViewById<Button>(R.id.dsMonthNext).setOnClickListener { shiftMonth(1) }
         findViewById<Button>(R.id.dsFilterAll).setOnClickListener { setAnalysisFilter(0) }
         findViewById<Button>(R.id.dsFilterViol).setOnClickListener { setAnalysisFilter(1) }
         findViewById<Button>(R.id.dsFilterWarn).setOnClickListener { setAnalysisFilter(2) }
@@ -877,11 +869,7 @@ class DriverStateActivity : AppCompatActivity() {
             val last = infos.last().key
             analysisYear = last / 10000
             analysisMonth0 = (last / 100) % 100 - 1
-        }
-        if (selectedDayKey == 0) {
-            selectedDayKey = infos.last().key
-            analysisYear = selectedDayKey / 10000
-            analysisMonth0 = (selectedDayKey / 100) % 100 - 1
+            selectedDayKey = last
         }
         val monthPrefix = analysisYear * 10000 + (analysisMonth0 + 1) * 100
         val colors = HashMap<Int, Int>()
@@ -898,11 +886,16 @@ class DriverStateActivity : AppCompatActivity() {
             markers[day] = info.markers
             if (filterMode != 0 && info.severity != filterMode - 1) dim.add(day)
         }
-        dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear"
+        if (selectedDayKey / 100 != monthPrefix / 100) {
+            selectedDayKey = infos.firstOrNull { it.key / 100 == monthPrefix / 100 }?.key ?: 0
+        }
+        val monthInfos = infos.filter { it.key / 100 == monthPrefix / 100 }
+        dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear" +
+            if (monthInfos.isEmpty()) " — немає даних" else ""
         analysisCalendar.visibility = android.view.View.VISIBLE
         analysisCalendar.setData(
             analysisYear, analysisMonth0, colors, markers,
-            if (selectedDayKey / 100 == monthPrefix / 100) selectedDayKey % 100 else 0,
+            if (selectedDayKey != 0) selectedDayKey % 100 else 0,
             dim
         )
         analysisCalendar.onDayClick = { day ->
@@ -910,8 +903,55 @@ class DriverStateActivity : AppCompatActivity() {
             renderAnalysis()
         }
 
+        renderMonthSummary(monthInfos)
         renderDayCard(infos)
         renderAnalysisSummary(infos, weekTens)
+    }
+
+    private fun shiftMonth(delta: Int) {
+        analysisMonth0 += delta
+        if (analysisMonth0 < 0) { analysisMonth0 = 11; analysisYear-- }
+        if (analysisMonth0 > 11) { analysisMonth0 = 0; analysisYear++ }
+        if (analysisScroll.visibility == android.view.View.VISIBLE) renderAnalysis()
+    }
+
+    /** Підсумок місяця прамо під фільтрами: дні з порушеннями/зауваженнями, клікабельні. */
+    private fun renderMonthSummary(monthInfos: List<DayAnalysis>) {
+        dsMonthSummary.removeAllViews()
+        if (monthInfos.isEmpty()) return
+        val viol = monthInfos.filter { it.severity == 2 }
+        val warn = monthInfos.filter { it.severity == 1 }
+        val tv = TextView(this)
+        tv.text = when {
+            viol.isNotEmpty() -> "✖ Порушень: ${viol.size} • "
+            warn.isNotEmpty() -> "⚠ Зауважень: ${warn.size} • "
+            else -> "✓ Порушень у місяці немає"
+        }
+        tv.setTextColor(
+            colorOf(
+                when {
+                    viol.isNotEmpty() -> R.color.ds_red
+                    warn.isNotEmpty() -> R.color.ds_amber
+                    else -> R.color.ds_green
+                }
+            )
+        )
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        dsMonthSummary.addView(tv)
+        for (d in viol + warn) {
+            val chip = TextView(this)
+            chip.text = weeklyDate(d.key)
+            chip.setTextColor(colorOf(if (d.severity == 2) R.color.ds_red else R.color.ds_amber))
+            chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            chip.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            chip.setPadding(dp(6), dp(2), dp(6), dp(2))
+            chip.setOnClickListener {
+                selectedDayKey = d.key
+                renderAnalysis()
+            }
+            dsMonthSummary.addView(chip)
+        }
     }
 
     /** Картка вибраного дня: смуга активності, статистика, порушення, хронологічний лог. */
@@ -955,10 +995,19 @@ class DriverStateActivity : AppCompatActivity() {
         legendChip(dsDayLegendRow, R.color.ds_legend_avail, "готовність")
         legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
 
+        var firstAct = -1
+        var lastAct = -1
+        for (i in 0 until 1440) {
+            if (d.timeline[i] in 1..3) {
+                if (firstAct < 0) firstAct = i
+                lastAct = i
+            }
+        }
+        val duty = if (firstAct >= 0) lastAct + 1 - firstAct else 0
         dsDayStatsRow.removeAllViews()
         statCell(dsDayStatsRow, "\uD83D\uDE9B", Regulation.hm(d.drivingMinutes), "їзда", R.color.ds_green)
         statCell(dsDayStatsRow, "\uD83D\uDD27", Regulation.hm(d.workMinutes), "робота", R.color.ds_orange)
-        statCell(dsDayStatsRow, "\uD83D\uDCCB", Regulation.hm(d.availableMinutes), "готовність", R.color.ds_text_dim)
+        statCell(dsDayStatsRow, "\u23F1", if (duty > 0) Regulation.hm(duty) else "—", "зміна", R.color.ds_accent)
         statCell(dsDayStatsRow, "\uD83D\uDECF", Regulation.hm(d.restMinutes), "відпочинок", R.color.ds_blue)
 
         dsDayIssues.removeAllViews()
