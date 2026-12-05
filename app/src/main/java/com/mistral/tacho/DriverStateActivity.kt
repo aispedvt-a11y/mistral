@@ -85,6 +85,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var heroCard: LinearLayout
     private lateinit var heroCountdownText: TextView
     private lateinit var heroCountdownLabel: TextView
+    private lateinit var heroClockNote: TextView
     private lateinit var heroHintText: TextView
     private lateinit var notesText: TextView
     private lateinit var ringContinuous: RingGaugeView
@@ -256,6 +257,7 @@ class DriverStateActivity : AppCompatActivity() {
         heroCard = findViewById(R.id.heroCard)
         heroCountdownText = findViewById(R.id.heroCountdownText)
         heroCountdownLabel = findViewById(R.id.heroCountdownLabel)
+        heroClockNote = findViewById(R.id.heroClockNote)
         heroHintText = findViewById(R.id.heroHintText)
         notesText = findViewById(R.id.dsNotesText)
         ringContinuous = findViewById(R.id.dsRingContinuous)
@@ -535,7 +537,17 @@ class DriverStateActivity : AppCompatActivity() {
             R.id.dsTabBorders to { showBorders(true) }
         )
         actions.forEach { (id, action) ->
-            findViewById<android.view.View>(id).setOnClickListener { action() }
+            val tab = findViewById<android.view.View>(id)
+            tab.setOnClickListener { action() }
+            tab.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN ->
+                        v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start()
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                }
+                false
+            }
         }
         updateBottomNav()
     }
@@ -566,8 +578,15 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
-        detailsScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) fadeIn(detailsScroll) else detailsScroll.visibility = android.view.View.GONE
         updateBottomNav()
+    }
+
+    /** М'який перехід між екранами ≤200 мс (еталон ai.studio). */
+    private fun fadeIn(v: android.view.View) {
+        v.alpha = 0f
+        v.visibility = android.view.View.VISIBLE
+        v.animate().alpha(1f).setDuration(160).start()
     }
 
     /** Окрема вкладка «Тижні»: цикл, тижневі відпочинки, дев'ятки, десятки, борги. */
@@ -576,7 +595,7 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
-        weeklyScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) fadeIn(weeklyScroll) else weeklyScroll.visibility = android.view.View.GONE
         if (show) renderWeekly()
         updateBottomNav()
     }
@@ -587,7 +606,7 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
-        analysisScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) fadeIn(analysisScroll) else analysisScroll.visibility = android.view.View.GONE
         if (show) renderAnalysis()
         updateBottomNav()
     }
@@ -610,7 +629,7 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
-        glanceArea.visibility = android.view.View.VISIBLE
+        fadeIn(glanceArea)
         updateBottomNav()
     }
 
@@ -620,7 +639,7 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
-        bordersScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (show) fadeIn(bordersScroll) else bordersScroll.visibility = android.view.View.GONE
         if (show) renderBorders()
         updateBottomNav()
     }
@@ -2362,6 +2381,41 @@ class DriverStateActivity : AppCompatActivity() {
             Regulation.Mode.REST -> "добовий відпочинок триває"
             Regulation.Mode.UNKNOWN -> ""
         }
+        // Точний час на годиннику під таймером (еталон GlanceScreen: "Стоп до HH:MM" / "... буде о HH:MM").
+        fun heroClockIn(minFromNow: Int): String {
+            val c = java.util.Calendar.getInstance()
+            c.add(java.util.Calendar.MINUTE, minFromNow)
+            return java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(c.time)
+        }
+        when (st.mode) {
+            Regulation.Mode.DRIVING -> {
+                val hardLeft = listOfNotNull(
+                    st.continuousLeftMin, st.dailyLeftMin, st.weeklyLeftMin, st.twoWeekLeftMin
+                ).minOrNull()
+                heroClockNote.text = hardLeft?.let { "Стоп до " + heroClockIn(it) }
+                heroClockNote.setTextColor(
+                    colorOf(if (st.countdownAlert) R.color.ds_red else R.color.ds_text)
+                )
+            }
+            Regulation.Mode.PAUSE -> {
+                val driveLeft = listOfNotNull(st.continuousLeftMin, st.dailyLeftMin).minOrNull()
+                heroClockNote.text = driveLeft?.let { "Водіння доступне: " + Regulation.hm(it) }
+                heroClockNote.setTextColor(colorOf(R.color.ds_text))
+            }
+            Regulation.Mode.REST -> {
+                val elapsed = st.pauseElapsedMin ?: 0
+                if (elapsed >= FULL_REST_MIN) {
+                    heroClockNote.text = "✓ повний 11:00 є — можна починати нову зміну"
+                    heroClockNote.setTextColor(colorOf(R.color.ds_green))
+                } else {
+                    heroClockNote.text = "Повний 11:00 буде о " + heroClockIn(FULL_REST_MIN - elapsed)
+                    heroClockNote.setTextColor(colorOf(R.color.ds_text))
+                }
+            }
+            Regulation.Mode.UNKNOWN -> heroClockNote.text = null
+        }
+        heroClockNote.visibility =
+            if (heroClockNote.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
         heroHintText.text = st.modeHint
         speedText.text = if (speedKmh != null) String.format("%.0f км/год", speedKmh)
                          else "Швидкість: недоступно"

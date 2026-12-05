@@ -184,7 +184,19 @@
                 android:text=""
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp" />
-        
+
+            <TextView
+                android:id="@+id/heroClockNote"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/dsRestEndText"
