@@ -1127,7 +1127,8 @@ class DriverStateActivity : AppCompatActivity() {
                         markers.add(colorOf(R.color.ds_amber))
                     }
                     r.restLikeMinutes < 540 && r.restLikeMinutes >= 180 ->
-                        issues.add(R.color.ds_red to "\uD83D\uDECF відпочинок ${Regulation.hm(r.restLikeMinutes)} — менше 9:00 (ст. 8.2)")
+                        if (r.overnight) issues.add(R.color.ds_red to "\uD83D\uDECF \u0432\u0456\u0434\u043f\u043e\u0447\u0438\u043d\u043e\u043a ${Regulation.hm(r.restLikeMinutes)} \u2014 \u043c\u0435\u043d\u0448\u0435 9:00 (\u0441\u0442. 8.2)")
+                        else issues.add(R.color.ds_amber to "\uD83D\uDECF \u0434\u0435\u043d\u043d\u0430 \u043f\u0435\u0440\u0435\u0440\u0432\u0430 ${Regulation.hm(r.restLikeMinutes)} \u2014 \u0446\u0435 \u043d\u0435 \u0434\u043e\u0431\u043e\u0432\u0438\u0439 \u0432\u0456\u0434\u043f\u043e\u0447\u0438\u043d\u043e\u043a (\u0434\u043e\u0431\u043e\u0432\u0438\u0439: 9:00+ \u0430\u0431\u043e 3+9)")
                     r.restLikeMinutes < 180 ->
                         issues.add(R.color.ds_amber to "\uD83D\uDECF короткий відпочинок ${Regulation.hm(r.restLikeMinutes)} на межі доби — перевір розбитий 3+9")
                 }
@@ -1428,7 +1429,7 @@ class DriverStateActivity : AppCompatActivity() {
             var end = m
             while (end < 1440 && tl[end] == t) end++
             val len = end - m
-            if (t in 0..3 && len >= 15) {
+            if (t in 0..3) {
                 val (label, col) = when (t) {
                     3 -> "\uD83D\uDE9B водіння" to R.color.ds_legend_drive
                     2 -> "\uD83D\uDD27 робота" to R.color.ds_legend_work

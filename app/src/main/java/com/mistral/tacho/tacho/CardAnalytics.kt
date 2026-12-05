@@ -59,7 +59,9 @@ object CardAnalytics {
         /** Відпочинок завершився: після нього є реальна активність у даних. */
         val finished: Boolean,
         /** Довга пауза без карти (>3 діб): відпустка/відгул з ручним вписом — не тижневий відпочинок. */
-        val longPause: Boolean = false
+        val longPause: Boolean = false,
+        /** Відпочинок переходить через північ (нічний сон), а не денна перерва. */
+        val overnight: Boolean = false
     )
 
     private fun dayKey(y: Int, m: Int, d: Int) = y * 10000 + m * 100 + d
@@ -214,7 +216,8 @@ object CardAnalytics {
                 rests.add(
                     RestEntry(
                         keyOfEpochDay(Math.floorDiv(absEnd - 1, 1440L)),
-                        realRest, len, finished, len > 3 * 1440
+                        realRest, len, finished, len > 3 * 1440,
+                        Math.floorDiv(runStart, 1440L) != Math.floorDiv(absEnd - 1, 1440L)
                     )
                 )
             }
@@ -246,7 +249,8 @@ object CardAnalytics {
         return rests
     }
 
-    private fun epochDayOf(key: Int): Long = calendarOf(key).timeInMillis / 86_400_000L
+    /** Доба (epoch day) у UTC — узгоджено з keyOfEpochDay, інакше restEntries зсуває дні на -1. */
+    private fun epochDayOf(key: Int): Long = dayStartEpochMinUtc(key) / 1440L
 
     fun analyze(dailies: List<CardParser.DailyActivity>): Stats {
         val locals = localDays(dailies)

@@ -10,6 +10,8 @@ import android.view.View
 /**
  * Вертикальний граф дня в стилі роздруківки тахографа: час іде зверху вниз,
  * кольорова смуга режимів зліва, праворуч — підписи інтервалів (час, режим, тривалість).
+ * Підпис, що не вміщується навпроти свого інтервалу, зсувається вниз і з'єднується
+ * з інтервалом лінією-виноскою — жоден сегмент не залишається без підпису.
  * Позначки порушень — короткі поперечні риски на смузі. Тап — збільшити/зменшити масштаб.
  */
 class DayTimelineView @JvmOverloads constructor(
@@ -41,6 +43,9 @@ class DayTimelineView @JvmOverloads constructor(
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2.5f * d
     }
+    private val leaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1f * d
+    }
     private val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF8FA1B0.toInt()
         textSize = 10f * sp
@@ -70,8 +75,25 @@ class DayTimelineView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Y базових ліній підписів: щонайближче до свого інтервалу, стеком униз без перекриття. */
+    private fun labelYs(pph: Float): FloatArray {
+        val ys = FloatArray(segs.size)
+        var lastBottom = 0f
+        for ((i, s) in segs.withIndex()) {
+            val desired = padTop + s.start / 60f * pph + 12f * d
+            val y = maxOf(desired, lastBottom + 2f * d)
+            ys[i] = y
+            lastBottom = y + 3f * d
+        }
+        return ys
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val h = (padTop * 2 + 24f * pxPerHour).toInt()
+        val pph = pxPerHour
+        val dayH = 24f * pph
+        val ys = labelYs(pph)
+        val labelsBottom = if (ys.isNotEmpty()) ys[ys.size - 1] else 0f
+        val h = maxOf((padTop * 2 + dayH).toInt(), (labelsBottom + padTop).toInt())
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }
 
@@ -94,8 +116,8 @@ class DayTimelineView @JvmOverloads constructor(
             RectF(barX, h0, barX + barW, h0 + dayH), 3f * d, 3f * d, trackPaint
         )
 
-        var lastLabelBottom = 0f
-        for (s in segs) {
+        val ys = labelYs(pph)
+        for ((i, s) in segs.withIndex()) {
             val y1 = h0 + s.start / 60f * pph
             val y2 = h0 + s.end / 60f * pph
             segPaint.color = s.color
@@ -103,17 +125,21 @@ class DayTimelineView @JvmOverloads constructor(
                 RectF(barX, y1, barX + barW, y2.coerceAtMost(h0 + dayH)), segPaint
             )
 
-            val dur = s.end - s.start
-            if (dur < 20) continue
             val text = String.format(
                 "%02d:%02d\u2013%02d:%02d  %s",
                 s.start / 60, s.start % 60, s.end / 60, s.end % 60, s.label
             )
-            val ty = y1 + 12f * d
-            if (ty - labelPaint.textSize < lastLabelBottom) continue
+            val desired = y1 + 12f * d
+            val ty = ys[i]
             labelPaint.color = s.color
             canvas.drawText(text, barX + barW + 8f * d, ty, labelPaint)
-            lastLabelBottom = ty + 3f * d
+            if (ty > desired + 0.5f) {
+                leaderPaint.color = s.color
+                val midY = ((y1 + y2) / 2f).coerceIn(h0, h0 + dayH)
+                canvas.drawLine(
+                    barX + barW + 3f * d, midY, barX + barW + 3f * d, ty - 4f * d, leaderPaint
+                )
+            }
         }
 
         for ((minute, color) in marks) {
