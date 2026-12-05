@@ -285,7 +285,7 @@ object CardAnalytics {
         // Тижневий відпочинок: сумарний rest/невідомо >= 24 год між змінами.
         // Незавершений відпочинок (поточний, ще триває на момент зчитування) не рахується.
         var reducedRests = 0
-        for (r in rests) {
+        for ((idx, r) in rests.withIndex()) {
             if (r.restLikeMinutes >= 1440 && r.finished) {
                 reducedRests = 0 // тижневий відпочинок (45 год або скорочений 24 год) — лічильник скидається
             } else if (r.finished && r.restLikeMinutes >= 540 && r.restLikeMinutes < 660 && r.minutes >= 450) {
@@ -293,8 +293,12 @@ object CardAnalytics {
                 // Кожен завершений такий відпочинок рахується, як і в тахографа: підтверджено
                 // реальним .ddd (01.12 10:11 і 02.12 9:03 — скорочені; ніч 03→04.12 з карткою
                 // поза тахографом VU не рахує, бо це «невідомо», а не rest).
-                // Спліт 3+9 (ст. 8.2) тут не виділяється: на реальних даних він не зустрічався.
-                reducedRests++
+                // Спліт 3+9 (ст. 8.2): пауза 3..9 год безпосередньо перед цим відпочинком
+                // робить пару регулярним добовим відпочинком — дев'ятку НЕ списуємо.
+                val prev = rests.getOrNull(idx - 1)
+                val splitRest = prev != null && prev.finished &&
+                    prev.restLikeMinutes >= 180 && prev.restLikeMinutes < 540
+                if (!splitRest) reducedRests++
             }
         }
 
