@@ -810,7 +810,7 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     private fun weeklyDate(key: Int): String =
-        String.format("%02d.%02d", key / 100 % 100, key % 100)
+        String.format("%02d.%02d", key % 100, key / 100 % 100)
 
     private fun weeklyDeadlineKey(key: Int): Int {
         val c = java.util.Calendar.getInstance()
