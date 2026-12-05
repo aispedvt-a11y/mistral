@@ -34,7 +34,11 @@ object CardAnalytics {
         /** Дата (key) останнього запису картки. */
         val lastDayKey: Int?,
         /** Хвилина доби, з якої почалася зміна сьогодні (перший non-rest хвилинний запис), або null. */
-        val shiftStartMinOfDay: Int?
+        val shiftStartMinOfDay: Int?,
+        /** Початок поточної (відкритої) зміни в реальних епоха-хвилинах, або null. */
+        val shiftStartEpochMin: Long? = null,
+        /** Скільки хвилин триває поточна зміна (до «зараз»), або null. */
+        val shiftDutyElapsedMin: Int? = null
     )
 
     /**
@@ -249,6 +253,82 @@ object CardAnalytics {
         return rests
     }
 
+    /**
+     * Зміна (24-год цикл, ст. 8): період активності між добовими відпочинками.
+     * Роздільник = rest-подібний ранок ≥ 9:00 (скорочений добовий). Пауза < 9:00
+     * (зокрема перша частина спліту 3+9) НЕ розриває зміну — тому зміна 21:00→10:00
+     * рахується як одна, а не ріжеться о півночі.
+     */
+    data class ShiftEntry(
+        val startEpochMin: Long,
+        /** Абсолютна хвилина після останньої активності (початок закриваючого відпочинку). */
+        val endEpochMin: Long,
+        val finished: Boolean,
+        val drivingMinutes: Int,
+        val workMinutes: Int,
+        /** Від початку зміни до останньої активності (тривалість робочого періоду). */
+        val dutyMinutes: Int,
+        val startDayKey: Int,
+        val endDayKey: Int
+    )
+
+    /** Зміни за 24-год циклом: будуються на тому самому зшитому потоці хвилин, що й restEntries. */
+    fun shifts(dailies: List<CardParser.DailyActivity>): List<ShiftEntry> {
+        val locals = localDays(dailies)
+        val out = ArrayList<ShiftEntry>()
+        if (locals.isEmpty()) return out
+        val byDay = HashMap<Long, IntArray>()
+        for (d in locals) byDay[epochDayOf(d.key)] = d.timeline
+        val firstDay = epochDayOf(locals.first().key)
+        val lastDay = epochDayOf(locals.last().key)
+
+        var shStart = -1L
+        var shLast = -1L
+        var driving = 0
+        var work = 0
+        var restRun = 0
+
+        fun close(finished: Boolean) {
+            if (shStart >= 0 && shLast >= shStart) {
+                out.add(
+                    ShiftEntry(
+                        shStart, shLast + 1, finished, driving, work,
+                        (shLast + 1 - shStart).toInt(),
+                        keyOfEpochDay(Math.floorDiv(shStart, 1440L)),
+                        keyOfEpochDay(Math.floorDiv(shLast, 1440L))
+                    )
+                )
+            }
+            shStart = -1L; shLast = -1L; driving = 0; work = 0; restRun = 0
+        }
+
+        for (day in firstDay..lastDay) {
+            val tl = byDay[day]
+            if (tl == null) {
+                close(true) // розрив даних картки: зміну не продовжуємо
+                continue
+            }
+            for (m in 0 until 1440) {
+                val abs = day * 1440L + m
+                when (tl[m]) {
+                    0, -1 -> {
+                        restRun++
+                        if (restRun >= 540) close(true)
+                    }
+                    else -> {
+                        if (shStart < 0) shStart = abs
+                        shLast = abs
+                        if (tl[m] == 3) driving++
+                        if (tl[m] == 2) work++
+                        restRun = 0
+                    }
+                }
+            }
+        }
+        if (shStart >= 0) close(false)
+        return out
+    }
+
     /** Доба (epoch day) у UTC — узгоджено з keyOfEpochDay, інакше restEntries зсуває дні на -1. */
     private fun epochDayOf(key: Int): Long = dayStartEpochMinUtc(key) / 1440L
 
@@ -267,18 +347,24 @@ object CardAnalytics {
 
         var weekDriving = 0
         var prevWeekDriving = 0
-        var extendedDays = 0
 
         val rests = restEntries(dailies)
+        val shiftList = shifts(dailies)
 
         for (d in locals) {
             val wid = weekId(calendarOf(d.key))
             if (wid == nowWeek) {
                 weekDriving += d.drivingMinutes
-                if (d.drivingMinutes > 540) extendedDays++
             } else if (wid == prevWeek) {
                 prevWeekDriving += d.drivingMinutes
             }
+        }
+
+        // Десятки (ст. 8.4) — за ЗМІНАМИ 24-год циклу, а не за календарними днями:
+        // зміна 21:00→10:00 з 9,5 год їзди — це одна зміна з десяткою, тиждень беремо за день завершення.
+        var extendedDays = 0
+        for (s in shiftList) {
+            if (s.drivingMinutes > 540 && weekId(calendarOf(s.endDayKey)) == nowWeek) extendedDays++
         }
 
         // Скорочені відпочинки: тільки після останнього тижневого відпочинку (>=45 год).
@@ -359,6 +445,35 @@ object CardAnalytics {
             if (m < 1440) shiftStartMin = m
         }
 
+        // Відкрита зміна (24-год цикл): діє, поки триває rest-подібний ран < 9:00.
+        // Пауза 45 хв чи перша частина спліту 3+9 зміну НЕ закриває — водій усе ще «на зміні».
+        var shiftStartEpoch: Long? = null
+        var shiftDuty: Int? = null
+        val openShift = shiftList.lastOrNull { !it.finished }
+        if (openShift != null && lastRealAbs >= 0) {
+            var tailRest = 0
+            var abs = lastRealAbs
+            var guard = 0
+            while (guard++ < 1440) {
+                val v = byDay[abs / 1440]?.get((abs % 1440).toInt())
+                if (v == null || (v != 0 && v != -1)) break
+                tailRest++
+                abs--
+            }
+            if (tailRest < 540) {
+                val startReal = calendarOf(openShift.startDayKey).timeInMillis / 60000L +
+                    openShift.startEpochMin % 1440L
+                val endReal = calendarOf(openShift.endDayKey).timeInMillis / 60000L +
+                    openShift.endEpochMin % 1440L
+                val nowReal = now.timeInMillis / 60000L
+                val stale = nowReal - endReal - tailRest
+                if (stale in -60..(2 * 1440L)) {
+                    shiftStartEpoch = startReal
+                    shiftDuty = (nowReal - startReal).toInt().coerceAtLeast(0)
+                }
+            }
+        }
+
         val lastRest = rests.lastOrNull()?.minutes
 
         return Stats(
@@ -371,7 +486,9 @@ object CardAnalytics {
             restElapsedMin = restElapsed,
             lastRestMin = lastRest,
             lastDayKey = lastKey,
-            shiftStartMinOfDay = shiftStartMin
+            shiftStartMinOfDay = shiftStartMin,
+            shiftStartEpochMin = shiftStartEpoch,
+            shiftDutyElapsedMin = shiftDuty
         )
     }
 }

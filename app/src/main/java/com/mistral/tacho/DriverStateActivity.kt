@@ -121,6 +121,8 @@ class DriverStateActivity : AppCompatActivity() {
     private var analysisMonth0: Int = 0
     private var selectedDayKey: Int = 0
     private var filterMode: Int = 0
+    private var controlEventsExpanded: Boolean = false
+    private var bordersTab: Int = 0
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glTwoWeekLeftText: TextView
@@ -635,6 +637,48 @@ class DriverStateActivity : AppCompatActivity() {
     private fun renderBorders() {
         bordersList.removeAllViews()
         val places = CardStore.info?.places.orEmpty()
+
+        // Перемикач Маршрут / ТЗ: щоб не гортати весь маршрут заради списку автівок.
+        fun tabChip(label: String, idx: Int): android.view.View {
+            val t = TextView(this)
+            t.text = label
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            t.typeface = if (bordersTab == idx) android.graphics.Typeface.DEFAULT_BOLD
+            else android.graphics.Typeface.DEFAULT
+            t.setTextColor(colorOf(if (bordersTab == idx) R.color.ds_text else R.color.ds_text_dim))
+            val bg = android.graphics.drawable.GradientDrawable()
+            bg.setColor(colorOf(R.color.ds_card_inner))
+            bg.cornerRadius = dp(14).toFloat()
+            if (bordersTab == idx) {
+                bg.setStroke(dp(1), colorOf(R.color.ds_accent))
+            }
+            t.background = bg
+            t.setPadding(dp(14), dp(6), dp(14), dp(6))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(0, dp(2), dp(8), dp(4))
+            t.layoutParams = lp
+            t.setOnClickListener {
+                if (bordersTab != idx) {
+                    bordersTab = idx
+                    renderBorders()
+                }
+            }
+            return t
+        }
+        val tabRow = LinearLayout(this)
+        tabRow.orientation = LinearLayout.HORIZONTAL
+        tabRow.addView(tabChip("\uD83D\uDEE3 Маршрут", 0))
+        tabRow.addView(tabChip("\uD83D\uDE9B Транспортні засоби", 1))
+        bordersList.addView(tabRow)
+
+        if (bordersTab == 1) {
+            renderVehicles()
+            return
+        }
+
         if (places.isEmpty()) {
             addRow(bordersList, "Немає записів місць у зчитаній картці.\n\n" +
                 "Записи з'являються після зчитування картки на тахографі " +
@@ -698,7 +742,6 @@ class DriverStateActivity : AppCompatActivity() {
         for (v in chronology.asReversed()) bordersList.addView(v)
         addRow(bordersList, "Джерело: EF Places картки водія. Тап на місце → лог того дня.",
             R.color.ds_text_dim, false, 11f)
-        renderVehicles()
     }
 
     /** Транспортні засоби з EF 0505: бортномер, країна, період використання, пробіг, VIN. */
@@ -1042,18 +1085,12 @@ class DriverStateActivity : AppCompatActivity() {
 
     private class DayCheck(val issues: List<Pair<Int, String>>, val marks: List<Pair<Int, Int>>)
 
-    /** Перевірки одного дня за таймлайном + позначки хвилин порушень для графіка. */
-    private fun analyzeDayIssues(d: CardAnalytics.LocalDay, tensThisWeek: Int): DayCheck {
+    /** Перевірки одного дня за таймлайном + позначки хвилин порушень для графіка.
+     *  Зміна (13:00/15:00) і десятки рахуються за 24-год циклом у computeDayAnalysis — тут лише денні перевірки. */
+    private fun analyzeDayIssues(d: CardAnalytics.LocalDay): DayCheck {
         val out = ArrayList<Pair<Int, String>>()
         val marks = ArrayList<Pair<Int, Int>>()
         val tl = d.timeline
-
-        if (d.drivingMinutes > 600) {
-            out.add(R.color.ds_red to "їзда ${Regulation.hm(d.drivingMinutes)} — понад 10:00 (ст. 6.2)")
-        } else if (d.drivingMinutes > 540) {
-            out.add(R.color.ds_amber to "їзда ${Regulation.hm(d.drivingMinutes)} — десятка (дозволено 2/тиждень" +
-                (if (tensThisWeek > 2) " — ЛІМІТ ПЕРЕВИЩЕНО" else "") + ")")
-        }
 
         var driveAcc = 0
         var restAcc = 0
@@ -1090,33 +1127,6 @@ class DriverStateActivity : AppCompatActivity() {
             out.add(R.color.ds_amber to "понад 6:00 роботи без паузи 30 хв (2002/15/EC)")
         }
 
-        var segFirst = -1
-        var segLast = -1
-        var restRun = 0
-        fun closeSegment() {
-            if (segFirst >= 0 && segLast >= segFirst) {
-                val duty = segLast + 1 - segFirst
-                if (duty > 900) {
-                    out.add(R.color.ds_red to "зміна ${Regulation.hm(duty)} — понад 15:00")
-                } else if (duty > 780) {
-                    out.add(R.color.ds_amber to "зміна ${Regulation.hm(duty)} — понад 13:00 (ст. 12.2)")
-                }
-            }
-            segFirst = -1
-            segLast = -1
-        }
-        for (i in 0 until 1440) {
-            val v = tl[i]
-            if (v in 1..3) {
-                if (segFirst < 0) segFirst = i
-                segLast = i
-                restRun = 0
-            } else if (v == 0) {
-                restRun++
-                if (restRun >= 180) closeSegment()
-            }
-        }
-        closeSegment()
         return DayCheck(out, marks)
     }
 
@@ -1154,9 +1164,27 @@ class DriverStateActivity : AppCompatActivity() {
             if (r.minutes > 0) restByEnd.getOrPut(r.key) { ArrayList() }.add(r)
         }
         val weekTens = HashMap<Int, Int>()
-        for (d in locals) {
-            val wk = mondayKeyOf(d.key)
-            if (d.drivingMinutes > 540) weekTens[wk] = (weekTens[wk] ?: 0) + 1
+        // Десятки і тривалість зміни — за 24-год циклом (ст. 8): зміна 21:00→10:00 — одна зміна,
+        // а не дві половини по календарних днях. Питання зміни/dесятки вносимо в день ЗАВЕРШЕННЯ зміни.
+        val shiftIssues = HashMap<Int, MutableList<Pair<Int, String>>>()
+        val tensEndDays = HashSet<Int>()
+        for (s in CardAnalytics.shifts(dailies)) {
+            if (s.drivingMinutes > 540) {
+                val wk = mondayKeyOf(s.endDayKey)
+                weekTens[wk] = (weekTens[wk] ?: 0) + 1
+                tensEndDays.add(s.endDayKey)
+            }
+            val list = shiftIssues.getOrPut(s.endDayKey) { ArrayList() }
+            if (s.dutyMinutes > 900) {
+                list.add(R.color.ds_red to "зміна ${Regulation.hm(s.dutyMinutes)} — понад 15:00 (ст. 8.2)")
+            } else if (s.dutyMinutes > 780) {
+                list.add(R.color.ds_amber to "зміна ${Regulation.hm(s.dutyMinutes)} — понад 13:00 (ст. 8.2)")
+            }
+            if (s.drivingMinutes > 600) {
+                list.add(R.color.ds_red to "їзда за зміну ${Regulation.hm(s.drivingMinutes)} — понад 10:00 (ст. 6.2)")
+            } else if (s.drivingMinutes > 540) {
+                list.add(R.color.ds_amber to "десятка: їзда за зміну ${Regulation.hm(s.drivingMinutes)}")
+            }
         }
 
         // Країна початку відпочинку != країна кінця: переїзд за відпочинок має бути вписаний вручну.
@@ -1181,8 +1209,9 @@ class DriverStateActivity : AppCompatActivity() {
         }
         val out = ArrayList<DayAnalysis>()
         for (d in locals) {
-            val chk = analyzeDayIssues(d, weekTens[mondayKeyOf(d.key)] ?: 0)
+            val chk = analyzeDayIssues(d)
             val issues = chk.issues.toMutableList()
+            issues.addAll(shiftIssues[d.key].orEmpty())
             val marks = chk.marks
             val markers = ArrayList<Int>()
             for (r in restByEnd[d.key].orEmpty()) {
@@ -1202,7 +1231,7 @@ class DriverStateActivity : AppCompatActivity() {
                 }
                 if (r.restLikeMinutes >= 1440) markers.add(colorOf(R.color.ds_blue))
             }
-            if (d.drivingMinutes > 540) markers.add(colorOf(R.color.ds_orange))
+            if (d.key in tensEndDays) markers.add(colorOf(R.color.ds_orange))
             borderWarning[d.key]?.let { cross ->
                 issues.add(
                     R.color.ds_amber to
@@ -1633,7 +1662,7 @@ class DriverStateActivity : AppCompatActivity() {
             addRow(
                 analysisList,
                 "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • десяток $tn/2",
-                if (over) R.color.ds_red else R.color.ds_text_dim, false, 13f
+                if (over || tn > 2) R.color.ds_red else R.color.ds_text_dim, false, 13f
             )
         }
         renderControlEvents()
@@ -1651,7 +1680,20 @@ class DriverStateActivity : AppCompatActivity() {
         val faults = info.faults
         val events = info.events
         if (conds.isEmpty() && faults.isEmpty() && events.isEmpty()) return
-        addHeader(analysisList, "\uD83D\uDEA8 ПОДІЇ КОНТРОЛЮ (EF 0522/0502/0503)")
+        val total = conds.size + faults.size + events.size
+        val header = TextView(this)
+        header.text = (if (controlEventsExpanded) "▼" else "▸") +
+            " \uD83D\uDEA8 ПОДІЇ КОНТРОЛЮ ($total) — EF 0522/0502/0503"
+        header.setTextColor(colorOf(R.color.ds_amber))
+        header.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+        header.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        header.setPadding(0, dp(10), 0, dp(2))
+        header.setOnClickListener {
+            controlEventsExpanded = !controlEventsExpanded
+            renderAnalysis()
+        }
+        analysisList.addView(header)
+        if (!controlEventsExpanded) return
         val fmt = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
         if (conds.isNotEmpty()) {
             var openT: Long? = null
@@ -2045,22 +2087,15 @@ class DriverStateActivity : AppCompatActivity() {
             val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             val endCal = java.util.Calendar.getInstance()
             endCal.add(java.util.Calendar.MINUTE, shiftLeftMin)
-            fun clockOf(minOfDay: Int): String {
-                val c = java.util.Calendar.getInstance()
-                c.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                c.set(java.util.Calendar.MINUTE, 0)
-                c.add(java.util.Calendar.MINUTE, minOfDay)
-                return fmt.format(c.time)
-            }
+            fun clockOf(epochMin: Long): String = fmt.format(java.util.Date(epochMin * 60000L))
             shiftUntilText.visibility = android.view.View.VISIBLE
-            val nowCal0 = java.util.Calendar.getInstance()
-            val nowMin = nowCal0.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal0.get(java.util.Calendar.MINUTE)
-            val dutyEndMin = stats?.shiftStartMinOfDay?.plus(DUTY_LIMIT_MIN)
+            val nowMin = java.util.Calendar.getInstance().timeInMillis / 60000L
+            val dutyEndMin = stats?.shiftStartEpochMin?.plus(DUTY_LIMIT_MIN.toLong())
             if (st.mode == Regulation.Mode.PAUSE || st.mode == Regulation.Mode.REST) {
                 when {
                     shiftLeftMin <= 0 && dutyEndMin != null -> {
                         shiftUntilText.text = "\uD83D\uDE9B Водіння вичерпано • зміна до " + clockOf(dutyEndMin) +
-                            " (лишилось " + Regulation.hm((dutyEndMin - nowMin).coerceAtLeast(0)) + ")"
+                            " (лишилось " + Regulation.hm((dutyEndMin - nowMin).coerceAtLeast(0L).toInt()) + ")"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_red))
                     }
                     shiftLeftMin <= 0 -> {
@@ -2078,19 +2113,19 @@ class DriverStateActivity : AppCompatActivity() {
                     }
                     nowMin + shiftLeftMin <= dutyEndMin -> {
                         shiftUntilText.text = "\uD83D\uDE9B Зміна відкрита до " + clockOf(dutyEndMin) + " • лишилось " +
-                            Regulation.hm(dutyEndMin - nowMin) + " — встигнеш"
+                            Regulation.hm((dutyEndMin - nowMin).toInt()) + " — встигнеш"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_green))
                     }
                     else -> {
                         shiftUntilText.text = "\uD83D\uDE9B Зміна до " + clockOf(dutyEndMin) + " • лишилось " +
-                            Regulation.hm(dutyEndMin - nowMin) + " — водіння не встигнеш"
+                            Regulation.hm((dutyEndMin - nowMin).toInt()) + " — водіння не встигнеш"
                         shiftUntilText.setTextColor(colorOf(R.color.ds_orange))
                     }
                 }
             } else if (dutyEndMin != null) {
-                val remShift = (dutyEndMin - nowMin).coerceAtLeast(0)
+                val remShift = (dutyEndMin - nowMin).coerceAtLeast(0L)
                 shiftUntilText.text = "\uD83D\uDE9B Зміна до " + clockOf(dutyEndMin) + " • зміни лишилось " +
-                    Regulation.hm(remShift)
+                    Regulation.hm(remShift.toInt())
                 shiftUntilText.setTextColor(colorOf(if (remShift <= 30) R.color.ds_red else R.color.ds_text))
             } else {
                 shiftUntilText.text = "\uD83D\uDE9B Водіння в запасі: " + Regulation.hm(shiftLeftMin)
@@ -2116,25 +2151,21 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         // --- ЗМІНА (робочий час): з якої години відкрита і яка допустима довжина ---
-        val shiftStart = stats?.shiftStartMinOfDay
-        if (shiftStart != null) {
-            val nowCal = java.util.Calendar.getInstance()
-            val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
-            val onDuty = (nowMin - shiftStart).coerceAtLeast(0)
-            val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-            fun clockAt(minOfDay: Int): String {
-                val c = java.util.Calendar.getInstance()
-                c.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                c.set(java.util.Calendar.MINUTE, 0)
-                c.add(java.util.Calendar.MINUTE, minOfDay)
-                return fmt.format(c.time)
+        val shiftStartEpoch = stats?.shiftStartEpochMin
+        val shiftDuty = stats?.shiftDutyElapsedMin
+        if (shiftStartEpoch != null && shiftDuty != null) {
+            fun clockAt(epochMin: Long): String {
+                val sameDay = epochMin * 60000L / 86_400_000L == System.currentTimeMillis() / 86_400_000L
+                val f = if (sameDay) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                else java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+                return f.format(java.util.Date(epochMin * 60000L))
             }
             dutyText.visibility = android.view.View.VISIBLE
-            dutyText.text = "\u231A Зміна з " + clockAt(shiftStart) + ", межа до " + clockAt(shiftStart + 780) +
-                " • на зміні " + Regulation.hm(onDuty) + " з 13:00"
-            dutyText.setTextColor(colorOf(if (onDuty > 780) R.color.ds_red else R.color.ds_text))
-            dutyHintText.text = "Межа зміни: до " + clockAt(shiftStart + 780) +
-                " (зі скороченим відпочинком 9:00 — до " + clockAt(shiftStart + 900) + ")"
+            dutyText.text = "\u231A Зміна з " + clockAt(shiftStartEpoch) + ", межа до " + clockAt(shiftStartEpoch + 780) +
+                " • на зміні " + Regulation.hm(shiftDuty) + " з 13:00"
+            dutyText.setTextColor(colorOf(if (shiftDuty > 780) R.color.ds_red else R.color.ds_text))
+            dutyHintText.text = "Межа зміни: до " + clockAt(shiftStartEpoch + 780) +
+                " (зі скороченим відпочинком 9:00 — до " + clockAt(shiftStartEpoch + 900) + ")"
         } else {
             dutyText.visibility = android.view.View.GONE
             dutyText.setTextColor(colorOf(R.color.ds_text_dim))
@@ -2510,11 +2541,8 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         if (stats != null && latestKey != null && latestKey == todayKey()) {
-            val ss = stats.shiftStartMinOfDay
-            if (ss != null) {
-                val nowCal = java.util.Calendar.getInstance()
-                val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
-                val onDuty = (nowMin - ss).coerceAtLeast(0)
+            val onDuty = stats.shiftDutyElapsedMin
+            if (onDuty != null) {
                 if (onDuty > DUTY_LIMIT_REDUCED_MIN) {
                     alerts.add(A("ПОРУШЕННЯ, ст. 8: зміна триває " + hm(onDuty) +
                         " — максимум 15:00 зі скороченим відпочинком. Час на відпочинок!", true))
