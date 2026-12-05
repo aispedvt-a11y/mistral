@@ -16,10 +16,10 @@ import java.net.URL
  */
 object AppUpdater {
     const val APK_URL =
-        "https://github.com/aispedvt-a11y/mistral/releases/download/latest/app-debug.apk"
+        "https://github.com/aispedvt-a11y/AIsped-taho/releases/download/latest/app-debug.apk"
 
     private const val RELEASE_API =
-        "https://api.github.com/repos/aispedvt-a11y/mistral/releases/tags/latest"
+        "https://api.github.com/repos/aispedvt-a11y/AIsped-taho/releases/tags/latest"
 
     private const val PREFS = "app_update"
     private const val KEY_ETAG = "latest_etag"

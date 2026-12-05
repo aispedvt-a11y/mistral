@@ -321,14 +321,16 @@ class DriverStateActivity : AppCompatActivity() {
         glWeeklySubText = findViewById(R.id.glWeeklySubText)
         glActionText = findViewById(R.id.glActionText)
         findViewById<android.view.View>(R.id.glActionRow).setOnClickListener { showDetails(true) }
-        findViewById<Button>(R.id.dsDetailsButton).setOnClickListener { showDetails(true) }
+        findViewById<android.view.View>(R.id.glColDaily).setOnClickListener { showDetails(true) }
+        findViewById<android.view.View>(R.id.glColWeekly).setOnClickListener { showWeekly(true) }
+        findViewById<android.view.View>(R.id.glColExtended).setOnClickListener { showWeekly(true) }
+        findViewById<android.view.View>(R.id.glColReduced).setOnClickListener { showWeekly(true) }
+        alertText.setOnClickListener { showDetails(true) }
         findViewById<Button>(R.id.dsBackToGlanceButton).setOnClickListener { showDetails(false) }
-        findViewById<Button>(R.id.dsWeeklyButton).setOnClickListener { showWeekly(true) }
         findViewById<Button>(R.id.dsBackFromWeeklyButton).setOnClickListener { showWeekly(false) }
-        findViewById<Button>(R.id.dsAnalysisButton).setOnClickListener { showAnalysis(true) }
         findViewById<Button>(R.id.dsBackFromAnalysisButton).setOnClickListener { showAnalysis(false) }
-        findViewById<Button>(R.id.dsBordersButton).setOnClickListener { showBorders(true) }
         findViewById<Button>(R.id.dsBackFromBordersButton).setOnClickListener { showBorders(false) }
+        setupBottomNav()
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -518,11 +520,54 @@ class DriverStateActivity : AppCompatActivity() {
         }
     }
 
+    /** Фіксована нижня навігація: 5 вкладок, як на еталоні ai.studio. */
+    private fun setupBottomNav() {
+        val nav = findViewById<android.view.View>(R.id.bottomNav)
+        nav.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, insets.systemWindowInsetBottom)
+            insets
+        }
+        val actions = mapOf<Int, () -> Unit>(
+            R.id.dsTabGlance to { backToGlance() },
+            R.id.dsTabDetails to { showDetails(true) },
+            R.id.dsTabWeekly to { showWeekly(true) },
+            R.id.dsTabAnalysis to { showAnalysis(true) },
+            R.id.dsTabBorders to { showBorders(true) }
+        )
+        actions.forEach { (id, action) ->
+            findViewById<android.view.View>(id).setOnClickListener { action() }
+        }
+        updateBottomNav()
+    }
+
+    /** Підсвітка активної вкладки навігації. */
+    private fun updateBottomNav() {
+        val active = when {
+            detailsScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabDetails
+            weeklyScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabWeekly
+            analysisScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabAnalysis
+            bordersScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabBorders
+            else -> R.id.dsTabGlance
+        }
+        listOf(
+            R.id.dsTabGlance, R.id.dsTabDetails, R.id.dsTabWeekly,
+            R.id.dsTabAnalysis, R.id.dsTabBorders
+        ).forEach { id ->
+            val color = getColor(if (id == active) R.color.ds_accent else R.color.ds_text_dim)
+            val tab = findViewById<android.view.View>(id)
+            tab.findViewById<TextView>(R.id.tabIcon)?.setTextColor(color)
+            tab.findViewById<TextView>(R.id.tabLabel)?.setTextColor(color)
+        }
+    }
+
     /** Головний екран «за кермом» без скролу; деталі — окремим шаром. */
     private fun showDetails(show: Boolean) {
         glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        weeklyScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
         detailsScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        updateBottomNav()
     }
 
     /** Окрема вкладка «Тижні»: цикл, тижневі відпочинки, дев'ятки, десятки, борги. */
@@ -533,6 +578,7 @@ class DriverStateActivity : AppCompatActivity() {
         bordersScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderWeekly()
+        updateBottomNav()
     }
 
     /** Вкладка «Аналіз»: перевірка всіх даних картки проти нормативів. */
@@ -543,6 +589,7 @@ class DriverStateActivity : AppCompatActivity() {
         bordersScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderAnalysis()
+        updateBottomNav()
     }
 
     override fun onBackPressed() {
@@ -564,6 +611,7 @@ class DriverStateActivity : AppCompatActivity() {
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
         glanceArea.visibility = android.view.View.VISIBLE
+        updateBottomNav()
     }
 
     /** Вкладка «Кордони»: маршрут з EF Places — країни, операції, одометр. */
@@ -574,6 +622,7 @@ class DriverStateActivity : AppCompatActivity() {
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
         if (show) renderBorders()
+        updateBottomNav()
     }
 
     /** Короткі назви країн тахографа → українські назви + ISO-код для прапора. */
