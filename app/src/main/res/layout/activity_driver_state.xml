@@ -33,6 +33,7 @@
 
 
             <TextView
+                android:id="@+id/dsTitleText"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1533,12 +1534,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <TextView
+            <ImageView
                 android:id="@+id/tabIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🚗"
-                android:textSize="18sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_gauge" />
 
             <TextView
                 android:id="@+id/tabLabel"
@@ -1557,12 +1558,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <TextView
+            <ImageView
                 android:id="@+id/tabIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="📋"
-                android:textSize="18sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_sliders" />
 
             <TextView
                 android:id="@+id/tabLabel"
@@ -1581,12 +1582,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <TextView
+            <ImageView
                 android:id="@+id/tabIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="📅"
-                android:textSize="18sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_calendar" />
 
             <TextView
                 android:id="@+id/tabLabel"
@@ -1605,12 +1606,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <TextView
+            <ImageView
                 android:id="@+id/tabIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="📊"
-                android:textSize="18sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_chart" />
 
             <TextView
                 android:id="@+id/tabLabel"
@@ -1629,12 +1630,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <TextView
+            <ImageView
                 android:id="@+id/tabIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🛃"
-                android:textSize="18sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_map" />
 
             <TextView
                 android:id="@+id/tabLabel"

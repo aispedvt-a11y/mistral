@@ -567,8 +567,15 @@ class DriverStateActivity : AppCompatActivity() {
         ).forEach { id ->
             val color = getColor(if (id == active) R.color.ds_accent else R.color.ds_text_dim)
             val tab = findViewById<android.view.View>(id)
-            tab.findViewById<TextView>(R.id.tabIcon)?.setTextColor(color)
+            tab.findViewById<android.widget.ImageView>(R.id.tabIcon)?.setColorFilter(color)
             tab.findViewById<TextView>(R.id.tabLabel)?.setTextColor(color)
+        }
+        findViewById<TextView>(R.id.dsTitleText).text = when (active) {
+            R.id.dsTabDetails -> "Деталі та ліміти"
+            R.id.dsTabWeekly -> "Тижні та цикл"
+            R.id.dsTabAnalysis -> "Аналіз і графік"
+            R.id.dsTabBorders -> "Кордони і ТЗ"
+            else -> "Mistral Tacho"
         }
     }
 
