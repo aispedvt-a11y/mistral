@@ -7,6 +7,7 @@
     android:keepScreenOn="true">
 
     <!-- Дизайн 35/144: адаптація графіка дня/календаря/кілець до теми (dsTrackFix35) -->
+    <!-- Дизайн 37/144: єдина кнопка з'єднання зі статус-кольором + меню, свап фільтрів/місяців, компактний висновок (dsUiFix37) -->
     <!-- Контейнер екранів: головний + накладні розділи. Нижче — фіксована навігація. -->
     <FrameLayout
         android:id="@+id/contentHost"
@@ -49,7 +50,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="0dp"
-                android:text="📞 Тахограф" />
+                android:text="📞 З'єднання" />
 
             <Button
                 android:id="@+id/refreshButton"
@@ -100,11 +101,13 @@
                 android:textColor="@color/ds_text_dim"
                 android:textSize="12sp" />
 
+            <!-- Дизайн 37/144: зчитування картки перенесено в меню кнопки з'єднання -->
             <Button
                 android:id="@+id/dsReadCardButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="0dp"
+                android:visibility="gone"
                 android:text="Зчитати картку" />
         </LinearLayout>
 
@@ -1352,6 +1355,48 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/dsFilterAll"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="Усі" />
+
+                <Button
+                    android:id="@+id/dsFilterViol"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="✖" />
+
+                <Button
+                    android:id="@+id/dsFilterWarn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="⚠" />
+
+                <Button
+                    android:id="@+id/dsFilterOk"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:text="✓" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -1391,48 +1436,6 @@
                 android:text="◩ верх-ліво: зміна 13+ч · ◨ низ-право: дев'ятка 9ч · ! подія · F пором"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="10sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/dsFilterAll"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:textSize="11sp"
-                    android:text="Усі" />
-
-                <Button
-                    android:id="@+id/dsFilterViol"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:textSize="11sp"
-                    android:text="✖" />
-
-                <Button
-                    android:id="@+id/dsFilterWarn"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:textSize="11sp"
-                    android:text="⚠" />
-
-                <Button
-                    android:id="@+id/dsFilterOk"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:textSize="11sp"
-                    android:text="✓" />
-            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/dsMonthSummary"

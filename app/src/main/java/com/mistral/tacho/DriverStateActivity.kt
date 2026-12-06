@@ -143,6 +143,10 @@ class DriverStateActivity : AppCompatActivity() {
     private var selectedDayKey: Int = 0
     private var filterMode: Int = 0
     private var controlEventsExpanded: Boolean = false
+    private var weekSummaryExpanded: Boolean = false
+    private var connectState: Int = 0
+    private var autoConnectPending: Boolean = false
+    private lateinit var connectButton: Button
     private var bordersTab: Int = 0
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
@@ -380,8 +384,14 @@ class DriverStateActivity : AppCompatActivity() {
         }
         updateCardDataStrip()
 
-        findViewById<Button>(R.id.dsConnectButton).setOnClickListener {
+        connectButton = findViewById(R.id.dsConnectButton)
+        setConnectState(0, "📞 З'єднання")
+        connectButton.setOnClickListener {
             openConnectionMenu()
+        }
+        if (deviceAddress != null) {
+            autoConnectPending = true
+            refresh()
         }
         readCardButton.setOnClickListener { readCardCompact() }
         diagHeader.setOnClickListener {
@@ -431,7 +441,10 @@ class DriverStateActivity : AppCompatActivity() {
             refreshInProgress.set(false)
             return
         }
+        val auto = autoConnectPending
+        autoConnectPending = false
         refreshButton.isEnabled = false
+        setConnectState(1, "⏳ З'єднання…")
         statusText.text = "Підключення…"
         statusText.setTextColor(colorOf(R.color.ds_text_dim))
         lifecycleScope.launch {
@@ -454,6 +467,7 @@ class DriverStateActivity : AppCompatActivity() {
                 }
 
                 // Показ даних ОДРАЗУ після читання (раніше render стояв після 3-хв паузи).
+                setConnectState(2, "📞 Тахограф ✓")
                 live?.let {
                     try {
                         render(it, speedKmh)
@@ -484,6 +498,8 @@ class DriverStateActivity : AppCompatActivity() {
                 statusText.text = "ПОМИЛКА ЗВ'ЯЗКУ"
                 statusText.setTextColor(colorOf(R.color.ds_red))
                 logLine("Помилка: ${e.message}")
+                setConnectState(3, "📞 Помилка зв'язку")
+                if (auto) openConnectionMenu()
                 // Чесно показуємо: даних немає, а не застиглий старий стан.
                 lastSpeedKmh = null
                 lastLive = null
@@ -857,8 +873,9 @@ class DriverStateActivity : AppCompatActivity() {
     )
 
     private fun flagOf(iso: String): String {
-        if (iso.length != 2) return "\uD83C\uDFF3"
-        return iso.map { Character.toChars(0x1F1E6 + (it - 'A'))[0] }.joinToString("")
+        val s = iso.trim().uppercase(java.util.Locale.US)
+        if (s.length != 2 || s.any { it !in 'A'..'Z' }) return ""
+        return s.map { Character.toChars(0x1F1E6 + (it - 'A'))[0] }.joinToString("")
     }
 
     private fun entryLabel(et: Int): String = when (et) {
@@ -1056,6 +1073,7 @@ class DriverStateActivity : AppCompatActivity() {
 
         addRow(bordersList, "Джерело: EF Places картки водія. Тап на місце → лог того дня.",
             R.color.ds_text_dim, false, 11f)
+        applyUiScale(bordersList)
     }
 
     /** Транспортні засоби з EF 0505: бортномер, країна, період використання, пробіг, VIN. */
@@ -1118,6 +1136,7 @@ class DriverStateActivity : AppCompatActivity() {
             card.setOnClickListener { openAnalysisDay(dayKey) }
             bordersList.addView(card)
         }
+        applyUiScale(bordersList)
     }
 
     /** Графічна картка одного місця: країна, операції (відкриття/закриття зміни, вантажні), одометр. */
@@ -1265,6 +1284,7 @@ class DriverStateActivity : AppCompatActivity() {
         val dailies = CardStore.info?.dailyActivities
         if (dailies.isNullOrEmpty()) {
             addRow(weeklyList, "Немає даних картки.\n\nЗчитай картку (або імпортуй .ddd) — тут з'являться тижневі відпочинки, дев'ятки і десятки.")
+            applyUiScale(weeklyList)
             return
         }
         val entries = CardAnalytics.restEntries(dailies)
@@ -1383,6 +1403,7 @@ class DriverStateActivity : AppCompatActivity() {
         }
         addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
             R.color.ds_text_dim, false, 11f)
+        applyUiScale(weeklyList)
     }
 
     /** Картка з обводкою (еталон: bg #151C24 + border rgba(242,245,247,0.09), radius 12). */
@@ -1850,6 +1871,7 @@ class DriverStateActivity : AppCompatActivity() {
             }
             dsMonthSummary.addView(chip)
         }
+        applyUiScale(dsMonthSummary)
     }
 
     /** Картка вибраного дня: смуга активності, статистика, порушення, хронологічний лог. */
@@ -2010,6 +2032,7 @@ class DriverStateActivity : AppCompatActivity() {
                 ).apply { topMargin = (3 * d).toInt() }
             )
         }
+        applyUiScale(dsDayEvents)
     }
 
     /** Смуга сегмента: колір режиму; якщо всередині є позначка порушення — червона рамка. */
@@ -2252,17 +2275,52 @@ class DriverStateActivity : AppCompatActivity() {
             val wk = mondayKeyOf(info.day.key)
             weekDriving[wk] = (weekDriving[wk] ?: 0) + info.day.drivingMinutes
         }
-        for (wk in weekDriving.keys.sorted()) {
-            val dr = weekDriving[wk] ?: 0
-            val tn = weekTens[wk] ?: 0
-            val ww = weekWork[wk] ?: 0
-            val over = dr > Regulation.WEEKLY
-            val workOver = ww > 3600
+        val weekKeys = weekDriving.keys.sorted()
+        val weekData = weekKeys.associateWith { wk ->
+            Triple(weekDriving[wk] ?: 0, weekWork[wk] ?: 0, weekTens[wk] ?: 0)
+        }
+        fun weekBad(s: Triple<Int, Int, Int>) =
+            s.first > Regulation.WEEKLY || s.second > 3600 || s.third > 2
+        val badWeeks = weekData.filterValues { weekBad(it) }
+        if (badWeeks.isEmpty()) {
             addRow(
                 analysisList,
-                "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(dr)} з 56:00 • робота ${Regulation.hm(ww)} з 60:00 • десяток $tn/2",
-                if (over || tn > 2 || workOver) R.color.ds_red else R.color.ds_text_dim, false, 13f
+                "✓ Тижневі ліміти дотримані (їзда ≤ 56:00, робота ≤ 60:00, десятків ≤ 2)",
+                R.color.ds_green, false, 13f
             )
+        } else {
+            for ((wk, s) in badWeeks) {
+                val over = mutableListOf<String>()
+                if (s.first > Regulation.WEEKLY) over.add("їзда +${Regulation.hm(s.first - Regulation.WEEKLY)} понад 56:00")
+                if (s.second > 3600) over.add("робота +${Regulation.hm(s.second - 3600)} понад 60:00")
+                if (s.third > 2) over.add("десятків ${s.third} (макс. 2)")
+                addRow(
+                    analysisList,
+                    "✖ Тиждень ${weeklyDate(wk)}: ${over.joinToString("; ")}",
+                    R.color.ds_red, false, 13f
+                )
+            }
+        }
+        val weeksHead = TextView(this)
+        weeksHead.text = (if (weekSummaryExpanded) "▼" else "▸") +
+            " Усі тижні (${weekKeys.size}): їзда / робота / десятки"
+        weeksHead.setTextColor(colorOf(R.color.ds_text_dim))
+        weeksHead.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+        weeksHead.setPadding(0, dp(8), 0, dp(2))
+        weeksHead.setOnClickListener {
+            weekSummaryExpanded = !weekSummaryExpanded
+            renderAnalysis()
+        }
+        analysisList.addView(weeksHead)
+        if (weekSummaryExpanded) {
+            for (wk in weekKeys) {
+                val s = weekData[wk]!!
+                addRow(
+                    analysisList,
+                    "Тиждень ${weeklyDate(wk)}: їзда ${Regulation.hm(s.first)} з 56:00 • робота ${Regulation.hm(s.second)} з 60:00 • десяток ${s.third}/2",
+                    if (weekBad(s)) R.color.ds_red else R.color.ds_text_dim, false, 13f
+                )
+            }
         }
         renderControlEvents()
         addRow(
@@ -2270,6 +2328,7 @@ class DriverStateActivity : AppCompatActivity() {
             "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. Оцінка приблизна — звіряй з видруком.",
             R.color.ds_text_dim, false, 11f
         )
+        applyUiScale(analysisList)
     }
 
     /** Події контролю з картки: OUT OF SCOPE/пором (EF 0522), події (0502), несправності (0503). */
@@ -2405,6 +2464,7 @@ class DriverStateActivity : AppCompatActivity() {
             return
         }
         readCardButton.isEnabled = false
+        setConnectState(1, "⏳ З'єднання…")
         readProgress.visibility = android.view.View.VISIBLE
         readProgress.isIndeterminate = true
         readProgressText.visibility = android.view.View.VISIBLE
@@ -2435,6 +2495,7 @@ class DriverStateActivity : AppCompatActivity() {
                 readProgress.isIndeterminate = false
                 readProgress.progress = readProgress.max
                 readProgressText.text = "Готово: %.1f КБ".format(transfer.payload.size / 1024.0)
+                setConnectState(2, "📞 Тахограф ✓")
                 try {
                     renderCard()
                 } catch (e: Exception) {
@@ -2450,6 +2511,7 @@ class DriverStateActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 logLine("Помилка зчитування: ${e.message}")
                 readProgressText.text = "Помилка зчитування"
+                setConnectState(3, "📞 Помилка зв'язку")
             } finally {
                 try {
                     readWakeLock?.let { if (it.isHeld) it.release() }
@@ -2485,12 +2547,29 @@ class DriverStateActivity : AppCompatActivity() {
     }
 
     /** Підменю "З'єднання": тахограф (BLE), кардридер (USB), імпорт файлу. */
+    private fun setConnectState(state: Int, label: String) {
+        connectState = state
+        connectButton.text = label
+        connectButton.backgroundTintList = ColorStateList.valueOf(
+            colorOf(
+                when (state) {
+                    1 -> R.color.ds_amber
+                    2 -> R.color.ds_green
+                    3 -> R.color.ds_red
+                    else -> R.color.ds_blue
+                }
+            )
+        )
+    }
+
     private fun openConnectionMenu() {
         val usbManager = getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
         val reader = com.mistral.tacho.usb.UsbCardReader.findReader(usbManager)
         val bleStatus = when {
-            deviceAddress == null -> "не вибрано"
-            lastRefreshTime != null -> "активне"
+            connectState == 2 -> "підключено ✓"
+            connectState == 1 -> "з'єднання…"
+            connectState == 3 -> "помилка зв'язку"
+            deviceAddress == null -> "не обрано"
             else -> "вибрано"
         }
         val usbStatus = when {
@@ -2499,17 +2578,21 @@ class DriverStateActivity : AppCompatActivity() {
             else -> "готовий"
         }
         val items = arrayOf(
-            "\uD83D\uDCDF Тахограф (BLE) — $bleStatus",
-            "\uD83D\uDCB3 Кардридер (USB) — $usbStatus",
-            "\uD83D\uDCC4 Імпорт .ddd з файлу…"
+            "📡 Підключитися до тахографа (BLE) — $bleStatus",
+            "💾 Зчитати картку (.ddd) — BLE",
+            "\uD83D\uDCB3 Кардрідер (USB) — $usbStatus",
+            "\uD83D\uDCC4 Імпорт .ddd з файлу…",
+            "🔍 Вибрати інший тахограф…"
         )
         android.app.AlertDialog.Builder(this)
             .setTitle("З'єднання")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> startActivity(Intent(this, MainActivity::class.java))
-                    1 -> startUsbCardRead(reader)
-                    2 -> importLauncher.launch(arrayOf("*/*"))
+                    0 -> if (deviceAddress == null) startActivity(Intent(this, MainActivity::class.java)) else refresh()
+                    1 -> readCardCompact()
+                    2 -> startUsbCardRead(reader)
+                    3 -> importLauncher.launch(arrayOf("*/*"))
+                    4 -> startActivity(Intent(this, MainActivity::class.java))
                 }
             }
             .setNegativeButton("Закрити", null)
