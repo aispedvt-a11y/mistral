@@ -86,6 +86,7 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var heroCountdownText: TextView
     private lateinit var heroCountdownLabel: TextView
     private lateinit var heroClockNote: TextView
+    private lateinit var heroClockNote2: TextView
     private lateinit var heroHintText: TextView
     private lateinit var notesText: TextView
     private lateinit var ringContinuous: RingGaugeView
@@ -258,6 +259,7 @@ class DriverStateActivity : AppCompatActivity() {
         heroCountdownText = findViewById(R.id.heroCountdownText)
         heroCountdownLabel = findViewById(R.id.heroCountdownLabel)
         heroClockNote = findViewById(R.id.heroClockNote)
+        heroClockNote2 = findViewById(R.id.heroClockNote2)
         heroHintText = findViewById(R.id.heroHintText)
         notesText = findViewById(R.id.dsNotesText)
         ringContinuous = findViewById(R.id.dsRingContinuous)
@@ -575,7 +577,7 @@ class DriverStateActivity : AppCompatActivity() {
             R.id.dsTabWeekly -> "Тижні та цикл"
             R.id.dsTabAnalysis -> "Аналіз і графік"
             R.id.dsTabBorders -> "Кордони і ТЗ"
-            else -> "Mistral Tacho"
+            else -> CardStore.info?.fullName?.uppercase()?.takeIf { it.isNotBlank() } ?: "Mistral Tacho"
         }
     }
 
@@ -2383,7 +2385,8 @@ class DriverStateActivity : AppCompatActivity() {
             }
         )
         heroCountdownLabel.text = when (st.mode) {
-            Regulation.Mode.DRIVING -> "до обов'язкової перерви 45 хв"
+            Regulation.Mode.DRIVING -> if (st.breakTier15Done) "до зупинки (потрібно 30 хв)"
+            else "до обов'язкової перерви 45 хв"
             Regulation.Mode.PAUSE -> "пауза триває (перерва 15+30)"
             Regulation.Mode.REST -> "добовий відпочинок триває"
             Regulation.Mode.UNKNOWN -> ""
@@ -2423,6 +2426,18 @@ class DriverStateActivity : AppCompatActivity() {
         }
         heroClockNote.visibility =
             if (heroClockNote.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
+        // Другорядний рядок HERO (еталон GlanceScreen): "Зміна 13:00 до HH:MM".
+        fun heroClockAt(epochMin: Long): String {
+            val sameDay = epochMin * 60000L / 86_400_000L == System.currentTimeMillis() / 86_400_000L
+            val f = if (sameDay) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            else java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+            return f.format(java.util.Date(epochMin * 60000L))
+        }
+        val shiftEnd = if (st.mode == Regulation.Mode.DRIVING || st.mode == Regulation.Mode.PAUSE)
+            stats?.shiftStartEpochMin?.let { "Зміна 13:00 до " + heroClockAt(it + 780) } else null
+        heroClockNote2.text = shiftEnd
+        heroClockNote2.visibility =
+            if (shiftEnd.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
         heroHintText.text = st.modeHint
         speedText.text = if (speedKmh != null) String.format("%.0f км/год", speedKmh)
                          else "Швидкість: недоступно"

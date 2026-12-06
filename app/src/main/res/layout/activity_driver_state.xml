@@ -201,6 +201,17 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/heroClockNote2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFeatureSettings="tnum"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/dsRestEndText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
