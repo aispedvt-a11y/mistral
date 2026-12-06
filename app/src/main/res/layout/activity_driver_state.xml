@@ -138,6 +138,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_alert_red"
+            android:foreground="?android:attr/selectableItemBackground"
             android:padding="12dp"
             android:textSize="12sp"
             android:textStyle="bold"
@@ -287,12 +288,11 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128667;"
-                    android:textColor="@color/ds_green"
-                    android:textSize="17sp" />
+                <ImageView
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_gl_daily" />
 
                 <TextView
                     android:id="@+id/glDailyLeftText"
@@ -330,12 +330,11 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128197;"
-                    android:textColor="@color/ds_blue"
-                    android:textSize="17sp" />
+                <ImageView
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_gl_weekly" />
 
                 <TextView
                     android:id="@+id/glWeeklyLeftText"
@@ -373,12 +372,11 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#9889;"
-                    android:textColor="@color/ds_orange"
-                    android:textSize="17sp" />
+                <ImageView
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_gl_extended" />
 
                 <TextView
                     android:id="@+id/dsExtendedDaysLeftText"
@@ -415,12 +413,11 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="&#128719;"
-                    android:textColor="@color/ds_amber"
-                    android:textSize="17sp" />
+                <ImageView
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_gl_reduced" />
 
                 <TextView
                     android:id="@+id/dsReducedRestsLeftText"
@@ -449,6 +446,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_card_bordered"
+            android:foreground="?android:attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
