@@ -6,6 +6,7 @@
     android:orientation="vertical"
     android:keepScreenOn="true">
 
+    <!-- Дизайн 35/144: адаптація графіка дня/календаря/кілець до теми (dsTrackFix35) -->
     <!-- Контейнер екранів: головний + накладні розділи. Нижче — фіксована навігація. -->
     <FrameLayout
         android:id="@+id/contentHost"

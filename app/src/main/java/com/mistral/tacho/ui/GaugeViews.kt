@@ -1,6 +1,8 @@
 package com.mistral.tacho.ui
 
 import android.content.Context
+
+import com.mistral.tacho.R
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -77,7 +79,7 @@ class RingGaugeView @JvmOverloads constructor(
         rect.set(ringLeft, ringTop, ringLeft + ringSize, ringTop + ringSize)
 
         trackPaint.strokeWidth = stroke
-        trackPaint.color = 0xFF232E3A.toInt()
+        trackPaint.color = context.getColor(R.color.ds_track)
         canvas.drawArc(rect, 0f, 360f, false, trackPaint)
 
         val fraction = (value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
@@ -96,7 +98,7 @@ class RingGaugeView @JvmOverloads constructor(
 
         val labelBase = ringTop + ringSize + stroke * 1.1f
         if (label.isNotEmpty()) {
-            labelPaint.color = 0xFF8FA1B0.toInt()
+            labelPaint.color = context.getColor(R.color.ds_text_dim)
             labelPaint.textSize = w * 0.115f
             canvas.drawText(label, cx, labelBase, labelPaint)
         }
@@ -122,7 +124,7 @@ class BarGaugeView @JvmOverloads constructor(
     var fillColor: Int = 0xFF34D399.toInt()
         set(v) { field = v; invalidate() }
 
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF232E3A.toInt() }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ds_track) }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(canvas: Canvas) {

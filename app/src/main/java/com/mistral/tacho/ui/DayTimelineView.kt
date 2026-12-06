@@ -1,6 +1,8 @@
 package com.mistral.tacho.ui
 
 import android.content.Context
+
+import com.mistral.tacho.R
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -38,18 +40,19 @@ class DayTimelineView @JvmOverloads constructor(
     private val pxPerHour: Float get() = (when (zoomLevel) { 2 -> 16f; 3 -> 24f; else -> 10f }) * d
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF232E3A.toInt()
+        color = context.getColor(R.color.ds_track)
     }
     private val segPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x668FA1B0
+        color = context.getColor(R.color.ds_text_dim)
+        alpha = 0x66
         strokeWidth = 1f * d
     }
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2.5f * d
     }
     private val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF8FA1B0.toInt()
+        color = context.getColor(R.color.ds_text_dim)
         textSize = 10f * sp
         fontFeatureSettings = "tnum"
     }
@@ -114,7 +117,7 @@ class DayTimelineView @JvmOverloads constructor(
         val barX = hourW
         val bottom = contentBottom
         val zoomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF8FA1B0.toInt()
+            color = context.getColor(R.color.ds_text_dim)
             textSize = 11f * sp
             textAlign = Paint.Align.RIGHT
         }

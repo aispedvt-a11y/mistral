@@ -1,6 +1,8 @@
 package com.mistral.tacho.ui
 
 import android.content.Context
+
+import com.mistral.tacho.R
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -51,7 +53,7 @@ class CalendarGridView @JvmOverloads constructor(
     }
     private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = 0xFF8FA1B0.toInt()
+        color = context.getColor(R.color.ds_text_dim)
         textSize = 11f * d
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -109,12 +111,12 @@ class CalendarGridView @JvmOverloads constructor(
             val bottom = top + cellH - gap * 2
             rect.set(left, top, right, bottom)
 
-            cellPaint.color = dayColors[day] ?: 0xFF232E3A.toInt()
+            cellPaint.color = dayColors[day] ?: context.getColor(R.color.ds_track)
             if (day in dimDays) cellPaint.alpha = 60
             else cellPaint.alpha = 255
             if ((halfDays[day] ?: 0) != 0) {
                 // Діагональне напівзаповнення: темна основа + трикутники від кутів.
-                cellPaint.color = 0xFF232E3A.toInt()
+                cellPaint.color = context.getColor(R.color.ds_track)
                 cellPaint.alpha = 255
                 canvas.drawRoundRect(rect, 8f * d, 8f * d, cellPaint)
                 val mask = halfDays[day] ?: 0
@@ -123,7 +125,7 @@ class CalendarGridView @JvmOverloads constructor(
                 canvas.save()
                 canvas.clipPath(clipPath)
                 if (mask and 1 != 0) {
-                    halfPaint.color = dayColors[day] ?: 0xFFFBBF24.toInt()
+                    halfPaint.color = dayColors[day] ?: context.getColor(R.color.ds_amber)
                     halfPaint.alpha = if (day in dimDays) 60 else 255
                     triPath.reset()
                     triPath.moveTo(right, top)
@@ -133,7 +135,7 @@ class CalendarGridView @JvmOverloads constructor(
                     canvas.drawPath(triPath, halfPaint)
                 }
                 if (mask and 2 != 0) {
-                    halfPaint.color = 0xFFFB923C.toInt()
+                    halfPaint.color = context.getColor(R.color.ds_orange)
                     halfPaint.alpha = if (day in dimDays) 60 else 255
                     triPath.reset()
                     triPath.moveTo(left, top)
@@ -143,7 +145,7 @@ class CalendarGridView @JvmOverloads constructor(
                     canvas.drawPath(triPath, halfPaint)
                 }
                 canvas.restore()
-                halfPaint.color = dayColors[day] ?: 0xFFFBBF24.toInt()
+                halfPaint.color = dayColors[day] ?: context.getColor(R.color.ds_amber)
                 halfPaint.alpha = 255
                 halfPaint.style = Paint.Style.STROKE
                 halfPaint.strokeWidth = 1.5f * d
@@ -154,14 +156,14 @@ class CalendarGridView @JvmOverloads constructor(
             }
 
             if (day == selectedDay) {
-                selPaint.color = 0xFF3B82F6.toInt()
+                selPaint.color = context.getColor(R.color.ds_accent)
                 canvas.drawRoundRect(rect, 8f * d, 8f * d, selPaint)
             }
 
             val dimmed = day in dimDays
-            numPaint.color = if (dimmed) 0xFF5A6B78.toInt()
+            numPaint.color = if (dimmed) context.getColor(R.color.ds_text_dim)
             else if (dayColors.containsKey(day)) 0xFF0B0F14.toInt()
-            else 0xFF8FA1B0.toInt()
+            else context.getColor(R.color.ds_text_dim)
             numPaint.textSize = 14f * d
             numPaint.isFakeBoldText = true
             val cy = top + (cellH - gap * 2) / 2f
