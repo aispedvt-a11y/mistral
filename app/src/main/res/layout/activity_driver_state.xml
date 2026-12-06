@@ -227,35 +227,6 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/dsShiftUntilText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:ellipsize="end"
-                android:fontFamily="monospace"
-                android:fontFeatureSettings="tnum"
-                android:gravity="center_horizontal"
-                android:maxLines="2"
-                android:text=""
-                android:textColor="@color/ds_text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/dsDutyText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:fontFeatureSettings="tnum"
-                android:gravity="center_horizontal"
-                android:maxLines="2"
-                android:text=""
-                android:textColor="@color/ds_text_dim"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
         </LinearLayout>
 
         
@@ -284,9 +255,26 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_card_bordered"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingTop="10dp"
             android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.12"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="РЕЗЕРВИ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/glColDaily"
@@ -448,6 +436,40 @@
                     android:textColor="@color/ds_text_dim"
                     android:textSize="12sp" />
             </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/dsShiftUntilText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:gravity="start"
+                android:maxLines="2"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text=""
+                android:textColor="@color/ds_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dsDutyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:gravity="start"
+                android:maxLines="2"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text=""
+                android:textColor="@color/ds_text_dim"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Один спокійний рядок-підказка (еталон GlanceScreen) -->
@@ -1526,6 +1548,183 @@
                 android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- ============================================================
+         НАЛАШТУВАННЯ: тема, масштаб інтерфейсу, оновлення, версія.
+         ============================================================ -->
+    <ScrollView
+        android:id="@+id/settingsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ds_bg"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="8dp"
+                android:letterSpacing="0.12"
+                android:text="ВИГЛЯД"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Тема"
+                    android:textColor="@color/ds_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/dsThemeSystem"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:minWidth="0dp"
+                        android:text="Системна" />
+
+                    <Button
+                        android:id="@+id/dsThemeDark"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:minWidth="0dp"
+                        android:text="Темна" />
+
+                    <Button
+                        android:id="@+id/dsThemeLight"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:minWidth="0dp"
+                        android:text="Світла" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Масштаб інтерфейсу"
+                    android:textColor="@color/ds_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/dsScaleMinus"
+                        android:layout_width="56dp"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:text="−" />
+
+                    <TextView
+                        android:id="@+id/dsScaleValue"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:gravity="center"
+                        android:text="100%"
+                        android:textColor="@color/ds_text"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/dsScalePlus"
+                        android:layout_width="56dp"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:text="+" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="80–140% з кроком 5%. Застосовується одразу до всіх екранів."
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="12dp"
+                android:letterSpacing="0.12"
+                android:text="ОНОВЛЕННЯ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <Button
+                    android:id="@+id/dsCheckUpdateButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Перевірити оновлення" />
+
+                <TextView
+                    android:id="@+id/dsUpdateStatusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/dsVersionText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
     </FrameLayout>
 
     <!-- Фіксована нижня навігація: За кермом / Деталі / Тижні / Аналіз / Кордони і ТЗ -->
@@ -1652,6 +1851,30 @@
                 android:layout_height="wrap_content"
                 android:singleLine="true"
                 android:text="Кордони/ТЗ"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/dsTabSettings"
+            style="@style/DsTab"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <ImageView
+                android:id="@+id/tabIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_tab_settings" />
+
+            <TextView
+                android:id="@+id/tabLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="Налаштування"
                 android:textColor="@color/ds_text_dim"
                 android:textSize="10sp" />
         </LinearLayout>

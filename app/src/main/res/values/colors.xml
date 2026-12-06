@@ -1,21 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Палітра екрану «Стан водія» (темна, читабельна за кермом) -->
-    <color name="ds_bg">#0B0F14</color>
-    <color name="ds_card">#151C24</color>
-    <color name="ds_card_inner">#1D2731</color>
-    <color name="ds_text">#F2F5F7</color>
-    <color name="ds_text_dim">#8FA1B0</color>
-    <color name="ds_green">#34D399</color>
-    <color name="ds_amber">#FBBF24</color>
-    <color name="ds_red">#F87171</color>
-    <color name="ds_blue">#60A5FA</color>
-    <color name="ds_orange">#FB923C</color>
-    <color name="ds_track">#232E3A</color>
-    <color name="ds_accent">#3B82F6</color>
-    <color name="ds_legend_drive">#34D399</color>
-    <color name="ds_legend_work">#FB923C</color>
-    <color name="ds_legend_avail">#8FA1B0</color>
-    <color name="ds_legend_rest">#60A5FA</color>
-    <color name="ds_legend_mix">#C084FC</color>
+    <!-- Палітра екрана «Стан водія» (світла) -->
+    <color name="ds_bg">#F1F4F8</color>
+    <color name="ds_card">#FFFFFF</color>
+    <color name="ds_card_inner">#E8EDF3</color>
+    <color name="ds_text">#12181F</color>
+    <color name="ds_text_dim">#5A6A78</color>
+    <color name="ds_green">#0A8F5B</color>
+    <color name="ds_amber">#B45309</color>
+    <color name="ds_red">#D92D20</color>
+    <color name="ds_blue">#2563EB</color>
+    <color name="ds_orange">#C2410C</color>
+    <color name="ds_track">#D8DFE7</color>
+    <color name="ds_accent">#2563EB</color>
+    <color name="ds_stroke">#D5DCE4</color>
+    <color name="ds_alert_red_bg">#FCEAEA</color>
+    <color name="ds_alert_amber_bg">#FBF0DC</color>
+    <color name="ds_hero_green_bg">#140A8F5B</color>
+    <color name="ds_hero_red_bg">#14D92D20</color>
+    <color name="ds_hero_amber_bg">#14B45309</color>
+    <color name="ds_hero_blue_bg">#142563EB</color>
+    <color name="ds_legend_drive">#0A8F5B</color>
+    <color name="ds_legend_work">#C2410C</color>
+    <color name="ds_legend_avail">#5A6A78</color>
+    <color name="ds_legend_rest">#2563EB</color>
+    <color name="ds_legend_mix">#7C3AED</color>
 </resources>

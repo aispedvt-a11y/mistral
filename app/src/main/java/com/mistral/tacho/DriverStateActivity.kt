@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -116,6 +117,8 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var weeklyList: LinearLayout
     private lateinit var analysisScroll: android.view.View
     private lateinit var bordersScroll: android.view.View
+    private lateinit var settingsScroll: android.view.View
+    private val baseTextSizes = HashMap<TextView, Float>()
     private lateinit var bordersList: LinearLayout
     private lateinit var analysisList: LinearLayout
     private lateinit var analysisCalendar: CalendarGridView
@@ -232,6 +235,7 @@ class DriverStateActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
+        applySavedNightMode()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_driver_state)
 
@@ -310,6 +314,7 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayEvents = findViewById(R.id.dsDayEvents)
         bordersScroll = findViewById(R.id.bordersScroll)
         bordersList = findViewById(R.id.bordersList)
+        settingsScroll = findViewById(R.id.settingsScroll)
         findViewById<Button>(R.id.dsMonthPrev).setOnClickListener { shiftMonth(-1) }
         findViewById<Button>(R.id.dsMonthNext).setOnClickListener { shiftMonth(1) }
         findViewById<Button>(R.id.dsFilterAll).setOnClickListener { setAnalysisFilter(0) }
@@ -335,6 +340,9 @@ class DriverStateActivity : AppCompatActivity() {
         findViewById<Button>(R.id.dsBackFromAnalysisButton).setOnClickListener { showAnalysis(false) }
         findViewById<Button>(R.id.dsBackFromBordersButton).setOnClickListener { showBorders(false) }
         setupBottomNav()
+        setupSettings()
+        applyUiScale(findViewById(android.R.id.content))
+        restoreLastTab()
 
         // Єдине середовище картки: відновлюємо останню збережену .ddd з диска,
         // щоб аналітика була доступна одразу при відкритті вкладки.
@@ -487,13 +495,29 @@ class DriverStateActivity : AppCompatActivity() {
     /** Перевірка нової версії: якщо ETag APK на гілці змінився — показуємо кнопку завантаження. */
     private fun checkForUpdate() {
         lifecycleScope.launch {
-            val latest = AppUpdater.latestETag() ?: return@launch
-            if (AppUpdater.knownETag(this@DriverStateActivity) == null) {
-                AppUpdater.saveKnownETag(this@DriverStateActivity, latest)
-                return@launch
-            }
-            if (AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
-                updateButton.visibility = android.view.View.VISIBLE
+            try {
+                val latest = AppUpdater.latestETag()
+                if (latest == null) {
+                    findViewById<TextView>(R.id.dsUpdateStatusText)?.text =
+                        "Немає зв'язку з GitHub — спробуйте пізніше"
+                    return@launch
+                }
+                if (AppUpdater.knownETag(this@DriverStateActivity) == null) {
+                    AppUpdater.saveKnownETag(this@DriverStateActivity, latest)
+                    findViewById<TextView>(R.id.dsUpdateStatusText)?.text = "Версія актуальна ✓"
+                    return@launch
+                }
+                if (AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
+                    updateButton.visibility = android.view.View.VISIBLE
+                    findViewById<TextView>(R.id.dsUpdateStatusText)?.text =
+                        "Доступне оновлення — кнопка на головному екрані"
+                } else {
+                    findViewById<TextView>(R.id.dsUpdateStatusText)?.text = "Версія актуальна ✓"
+                }
+            } catch (_: Exception) {
+                findViewById<TextView>(R.id.dsUpdateStatusText)?.text = "Помилка перевірки оновлень"
+            } finally {
+                findViewById<Button>(R.id.dsCheckUpdateButton)?.isEnabled = true
             }
         }
     }
@@ -536,7 +560,8 @@ class DriverStateActivity : AppCompatActivity() {
             R.id.dsTabDetails to { showDetails(true) },
             R.id.dsTabWeekly to { showWeekly(true) },
             R.id.dsTabAnalysis to { showAnalysis(true) },
-            R.id.dsTabBorders to { showBorders(true) }
+            R.id.dsTabBorders to { showBorders(true) },
+            R.id.dsTabSettings to { showSettings(true) }
         )
         actions.forEach { (id, action) ->
             val tab = findViewById<android.view.View>(id)
@@ -561,11 +586,12 @@ class DriverStateActivity : AppCompatActivity() {
             weeklyScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabWeekly
             analysisScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabAnalysis
             bordersScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabBorders
+            settingsScroll.visibility == android.view.View.VISIBLE -> R.id.dsTabSettings
             else -> R.id.dsTabGlance
         }
         listOf(
             R.id.dsTabGlance, R.id.dsTabDetails, R.id.dsTabWeekly,
-            R.id.dsTabAnalysis, R.id.dsTabBorders
+            R.id.dsTabAnalysis, R.id.dsTabBorders, R.id.dsTabSettings
         ).forEach { id ->
             val color = getColor(if (id == active) R.color.ds_accent else R.color.ds_text_dim)
             val tab = findViewById<android.view.View>(id)
@@ -577,8 +603,20 @@ class DriverStateActivity : AppCompatActivity() {
             R.id.dsTabWeekly -> "Тижні та цикл"
             R.id.dsTabAnalysis -> "Аналіз і графік"
             R.id.dsTabBorders -> "Кордони і ТЗ"
+            R.id.dsTabSettings -> "Налаштування"
             else -> CardStore.info?.fullName?.uppercase()?.takeIf { it.isNotBlank() } ?: "Mistral Tacho"
         }
+        uiPrefs().edit().putInt(
+            "tab",
+            when (active) {
+                R.id.dsTabDetails -> 1
+                R.id.dsTabWeekly -> 2
+                R.id.dsTabAnalysis -> 3
+                R.id.dsTabBorders -> 4
+                R.id.dsTabSettings -> 5
+                else -> 0
+            }
+        ).apply()
     }
 
     /** Головний екран «за кермом» без скролу; деталі — окремим шаром. */
@@ -587,6 +625,7 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
+        settingsScroll.visibility = android.view.View.GONE
         if (show) fadeIn(detailsScroll) else detailsScroll.visibility = android.view.View.GONE
         updateBottomNav()
     }
@@ -604,6 +643,7 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
+        settingsScroll.visibility = android.view.View.GONE
         if (show) fadeIn(weeklyScroll) else weeklyScroll.visibility = android.view.View.GONE
         if (show) renderWeekly()
         updateBottomNav()
@@ -615,6 +655,7 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
+        settingsScroll.visibility = android.view.View.GONE
         if (show) fadeIn(analysisScroll) else analysisScroll.visibility = android.view.View.GONE
         if (show) renderAnalysis()
         updateBottomNav()
@@ -624,7 +665,8 @@ class DriverStateActivity : AppCompatActivity() {
         val inSection = detailsScroll.visibility == android.view.View.VISIBLE ||
             weeklyScroll.visibility == android.view.View.VISIBLE ||
             analysisScroll.visibility == android.view.View.VISIBLE ||
-            bordersScroll.visibility == android.view.View.VISIBLE
+            bordersScroll.visibility == android.view.View.VISIBLE ||
+            settingsScroll.visibility == android.view.View.VISIBLE
         if (inSection) {
             backToGlance()
         } else {
@@ -638,6 +680,7 @@ class DriverStateActivity : AppCompatActivity() {
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
         bordersScroll.visibility = android.view.View.GONE
+        settingsScroll.visibility = android.view.View.GONE
         fadeIn(glanceArea)
         updateBottomNav()
     }
@@ -648,9 +691,104 @@ class DriverStateActivity : AppCompatActivity() {
         detailsScroll.visibility = android.view.View.GONE
         weeklyScroll.visibility = android.view.View.GONE
         analysisScroll.visibility = android.view.View.GONE
+        settingsScroll.visibility = android.view.View.GONE
         if (show) fadeIn(bordersScroll) else bordersScroll.visibility = android.view.View.GONE
         if (show) renderBorders()
         updateBottomNav()
+    }
+
+    /** Вкладка «Налаштування»: тема, масштаб інтерфейсу, оновлення. */
+    private fun showSettings(show: Boolean) {
+        glanceArea.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        detailsScroll.visibility = android.view.View.GONE
+        weeklyScroll.visibility = android.view.View.GONE
+        analysisScroll.visibility = android.view.View.GONE
+        bordersScroll.visibility = android.view.View.GONE
+        if (show) {
+            renderSettings()
+            fadeIn(settingsScroll)
+        } else settingsScroll.visibility = android.view.View.GONE
+        updateBottomNav()
+    }
+
+    /** Улюблене середовище: збережена тема + масштаб + остання вкладка. */
+    private fun uiPrefs() = getSharedPreferences("ui", MODE_PRIVATE)
+
+    private fun applySavedNightMode() {
+        AppCompatDelegate.setDefaultNightMode(
+            when (uiPrefs().getInt("theme", 0)) {
+                1 -> AppCompatDelegate.MODE_NIGHT_YES
+                2 -> AppCompatDelegate.MODE_NIGHT_NO
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+        )
+    }
+
+    private fun restoreLastTab() {
+        when (uiPrefs().getInt("tab", 0)) {
+            1 -> showDetails(true)
+            2 -> showWeekly(true)
+            3 -> showAnalysis(true)
+            4 -> showBorders(true)
+            5 -> showSettings(true)
+        }
+    }
+
+    private fun setupSettings() {
+        findViewById<Button>(R.id.dsThemeSystem).setOnClickListener { setThemeMode(0) }
+        findViewById<Button>(R.id.dsThemeDark).setOnClickListener { setThemeMode(1) }
+        findViewById<Button>(R.id.dsThemeLight).setOnClickListener { setThemeMode(2) }
+        findViewById<Button>(R.id.dsScaleMinus).setOnClickListener { setUiScale(uiScale() - 0.05f) }
+        findViewById<Button>(R.id.dsScalePlus).setOnClickListener { setUiScale(uiScale() + 0.05f) }
+        findViewById<Button>(R.id.dsCheckUpdateButton).setOnClickListener {
+            it.isEnabled = false
+            checkForUpdate()
+        }
+        val ver = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (_: Exception) {
+            "?"
+        }
+        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver"
+    }
+
+    private fun renderSettings() {
+        val mode = uiPrefs().getInt("theme", 0)
+        listOf(R.id.dsThemeSystem to 0, R.id.dsThemeDark to 1, R.id.dsThemeLight to 2).forEach { (id, m) ->
+            findViewById<Button>(id).setTextColor(getColor(if (m == mode) R.color.ds_accent else R.color.ds_text))
+        }
+        findViewById<TextView>(R.id.dsScaleValue).text = Math.round(uiScale() * 100).toString() + "%"
+    }
+
+    private fun setThemeMode(mode: Int) {
+        uiPrefs().edit().putInt("theme", mode).apply()
+        AppCompatDelegate.setDefaultNightMode(
+            when (mode) {
+                1 -> AppCompatDelegate.MODE_NIGHT_YES
+                2 -> AppCompatDelegate.MODE_NIGHT_NO
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+        )
+    }
+
+    private fun uiScale(): Float = uiPrefs().getFloat("scale", 1f)
+
+    private fun setUiScale(v: Float) {
+        val s = (Math.round(v * 20) / 20.0).coerceIn(0.8, 1.4).toFloat()
+        uiPrefs().edit().putFloat("scale", s).apply()
+        applyUiScale(findViewById(android.R.id.content))
+        findViewById<TextView>(R.id.dsScaleValue)?.text = Math.round(s * 100).toString() + "%"
+    }
+
+    /** Масштаб тексту: базові розміри запам'ятовуємо один раз, далі множимо на коефіцієнт. */
+    private fun applyUiScale(root: android.view.View) {
+        if (root is TextView) {
+            val base = baseTextSizes.getOrPut(root) { root.textSize }
+            root.textSize = base * uiScale() / resources.displayMetrics.scaledDensity
+        }
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) applyUiScale(root.getChildAt(i))
+        }
     }
 
     /** Короткі назви країн тахографа → українські назви + ISO-код для прапора. */

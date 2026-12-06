@@ -31,7 +31,7 @@ class ActivityStripView @JvmOverloads constructor(
     private val paint = Paint()
     private val clipPath = Path()
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF8FA1B0.toInt()
+        color = context.getColor(R.color.ds_text_dim)
         textAlign = Paint.Align.CENTER
     }
 
@@ -48,7 +48,7 @@ class ActivityStripView @JvmOverloads constructor(
         clipPath.addRoundRect(RectF(0f, 0f, w, barH), r, r, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(clipPath)
-        paint.color = 0xFF232E3A.toInt()
+        paint.color = context.getColor(R.color.ds_track)
         canvas.drawRect(0f, 0f, w, barH, paint)
         val tl = timeline
         if (tl != null) {
@@ -59,10 +59,10 @@ class ActivityStripView @JvmOverloads constructor(
                 while (end < 1440 && tl[end] == t) end++
                 if (t >= 0) {
                     paint.color = when (t) {
-                        3 -> 0xFF34D399.toInt() // водіння
-                        2 -> 0xFFFB923C.toInt() // робота
-                        1 -> 0xFF8FA1B0.toInt() // доступний
-                        else -> 0xFF60A5FA.toInt() // відпочинок
+                        3 -> context.getColor(R.color.ds_legend_drive) // водіння
+                        2 -> context.getColor(R.color.ds_legend_work) // робота
+                        1 -> context.getColor(R.color.ds_legend_avail) // доступний
+                        else -> context.getColor(R.color.ds_legend_rest) // відпочинок
                     }
                     val x0 = m * w / 1440f
                     val x1 = end * w / 1440f
