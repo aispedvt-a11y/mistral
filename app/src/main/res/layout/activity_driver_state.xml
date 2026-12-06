@@ -1442,6 +1442,7 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal" />
 
+            <!-- Дизайн 36/144: граф доби у стилі макета — рядки час/іконка/смуга/тривалість, зум, підсумки (dsDayGraph36) -->
             <LinearLayout
                 android:id="@+id/analysisDayCard"
                 android:layout_width="match_parent"
@@ -1451,13 +1452,77 @@
                 android:orientation="vertical"
                 android:padding="10dp">
 
-                <TextView
-                    android:id="@+id/dsDayTitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/ds_text"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/dsDayTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ds_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/dsDaySubTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ds_text_dim"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/dsDayZoomOut"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:background="@drawable/bg_inner"
+                            android:contentDescription="@string/zoom_out"
+                            android:padding="0dp"
+                            android:text="−"
+                            android:textColor="@color/ds_text"
+                            android:textSize="14sp"
+                            android:theme="@style/DsTonalButton" />
+
+                        <TextView
+                            android:id="@+id/dsDayZoomLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="1×"
+                            android:textColor="@color/ds_text_dim"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/dsDayZoomIn"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:background="@drawable/bg_inner"
+                            android:contentDescription="@string/zoom_in"
+                            android:padding="0dp"
+                            android:text="+"
+                            android:textColor="@color/ds_text"
+                            android:textSize="14sp"
+                            android:theme="@style/DsTonalButton" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <com.mistral.tacho.ActivityStripView
                     android:id="@+id/dsDayStrip"
@@ -1490,9 +1555,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="ЛОГ ДНЯ"
+                    android:text="ГРАФІК ДОБИ (ФОРМАТ РОЗДРУКІВКИ)"
                     android:textColor="@color/ds_text_dim"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <LinearLayout

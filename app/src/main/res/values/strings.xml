@@ -11,4 +11,6 @@
     <string name="time_left">Залишок часу: —</string>
     <string name="devices">Знайдені пристрої</string>
     <string name="log">Журнал</string>
+    <string name="zoom_out">Зменшити масштаб</string>
+    <string name="zoom_in">Збільшити масштаб</string>
 </resources>

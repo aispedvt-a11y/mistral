@@ -126,6 +126,13 @@ class DriverStateActivity : AppCompatActivity() {
     private lateinit var dsMonthTitle: TextView
     private lateinit var dsMonthSummary: LinearLayout
     private lateinit var dsDayTitle: TextView
+    private lateinit var dsDaySubTitle: TextView
+    private lateinit var dsDayZoomOut: Button
+    private lateinit var dsDayZoomIn: Button
+    private lateinit var dsDayZoomLabel: TextView
+    private var dayZoom: Int = 1
+    private var lastSegs: List<DaySeg> = emptyList()
+    private var lastMarksRaw: List<Pair<Int, Int>> = emptyList()
     private lateinit var dsDayStrip: ActivityStripView
     private lateinit var dsDayLegendRow: LinearLayout
     private lateinit var dsDayStatsRow: LinearLayout
@@ -307,6 +314,12 @@ class DriverStateActivity : AppCompatActivity() {
         dsMonthTitle = findViewById(R.id.dsMonthTitle)
         dsMonthSummary = findViewById(R.id.dsMonthSummary)
         dsDayTitle = findViewById(R.id.dsDayTitle)
+        dsDaySubTitle = findViewById(R.id.dsDaySubTitle)
+        dsDayZoomOut = findViewById(R.id.dsDayZoomOut)
+        dsDayZoomIn = findViewById(R.id.dsDayZoomIn)
+        dsDayZoomLabel = findViewById(R.id.dsDayZoomLabel)
+        dsDayZoomOut.setOnClickListener { setDayZoom(dayZoom - 1) }
+        dsDayZoomIn.setOnClickListener { setDayZoom(dayZoom + 1) }
         dsDayStrip = findViewById(R.id.dsDayStrip)
         dsDayLegendRow = findViewById(R.id.dsDayLegendRow)
         dsDayStatsRow = findViewById(R.id.dsDayStatsRow)
@@ -1853,10 +1866,14 @@ class DriverStateActivity : AppCompatActivity() {
             dsDayTitle.text = "День схований фільтром — натисни «Усі»"
             dsDayTitle.setTextColor(colorOf(R.color.ds_text_dim))
             dsDayStrip.timeline = null
+            dsDaySubTitle.text = ""
             dsDayLegendRow.removeAllViews()
             dsDayStatsRow.removeAllViews()
+            dsDayStatsRow.background = null
             dsDayIssues.removeAllViews()
             dsDayEvents.removeAllViews()
+            lastSegs = emptyList()
+            lastMarksRaw = emptyList()
             return
         }
         dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
@@ -1879,6 +1896,8 @@ class DriverStateActivity : AppCompatActivity() {
             )
         )
         dsDayStrip.visibility = android.view.View.GONE
+        val duty = longestDuty(d.timeline)
+        dsDaySubTitle.text = if (duty > 0) "Зшита зміна 24г: ${Regulation.hm(duty)}" else "Зшита зміна 24г: —"
 
         dsDayLegendRow.removeAllViews()
         legendChip(dsDayLegendRow, R.color.ds_legend_drive, "водіння")
@@ -1887,12 +1906,14 @@ class DriverStateActivity : AppCompatActivity() {
         legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
         legendChip(dsDayLegendRow, R.color.ds_legend_mix, "маневри")
 
-        val duty = longestDuty(d.timeline)
         dsDayStatsRow.removeAllViews()
-        statCell(dsDayStatsRow, "\uD83D\uDE9B", Regulation.hm(d.drivingMinutes), "їзда", R.color.ds_green)
-        statCell(dsDayStatsRow, "\uD83D\uDD27", Regulation.hm(d.workMinutes), "робота", R.color.ds_orange)
-        statCell(dsDayStatsRow, "\u23F1", if (duty > 0) Regulation.hm(duty) else "—", "зміна", R.color.ds_accent)
-        statCell(dsDayStatsRow, "\uD83D\uDECF", Regulation.hm(d.restMinutes), "відпочинок", R.color.ds_blue)
+        dsDayStatsRow.setBackgroundResource(R.drawable.bg_inner)
+        dsDayStatsRow.setPadding(0, (6 * resources.displayMetrics.density).toInt(), 0, (6 * resources.displayMetrics.density).toInt())
+        dsDayStatsRow.addView(totalsCell(Regulation.hm(d.drivingMinutes), "Водіння", R.color.ds_green))
+        dsDayStatsRow.addView(statsDivider())
+        dsDayStatsRow.addView(totalsCell(Regulation.hm(d.workMinutes), "Робота", R.color.ds_orange))
+        dsDayStatsRow.addView(statsDivider())
+        dsDayStatsRow.addView(totalsCell(Regulation.hm(d.restMinutes), "Відпочинок", R.color.ds_blue))
 
         dsDayIssues.removeAllViews()
         for ((col, txt) in info.issues) {
@@ -1902,19 +1923,136 @@ class DriverStateActivity : AppCompatActivity() {
             addRow(dsDayIssues, "Порушень нормативів не знайдено", R.color.ds_green, false, 13f)
         }
 
+        lastSegs = daySegments(d.timeline)
+        lastMarksRaw = info.marks.map { it.first to it.second }
+        renderDayGraphRows()
+    }
+
+    /** Масштаб графа доби: 1..3, впливає на ширину смуг і висоту рядків. */
+    private fun setDayZoom(z: Int) {
+        dayZoom = z.coerceIn(1, 3)
+        dsDayZoomLabel.text = "${dayZoom}×"
+        renderDayGraphRows()
+    }
+
+    /** Граф доби у стилі макета: рядок = час → іконка → смуга (частка доби) → тривалість. */
+    private fun renderDayGraphRows() {
         dsDayEvents.removeAllViews()
-        val tl = com.mistral.tacho.ui.DayTimelineView(this)
-        tl.setSegments(
-            daySegments(d.timeline).map {
-                com.mistral.tacho.ui.DayTimelineView.Seg(it.start, it.end, it.label, colorOf(it.colorRes))
-            }
-        )
-        tl.setMarks(info.marks.map { it.first to colorOf(it.second) })
-        tl.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        dsDayEvents.addView(tl)
+        if (lastSegs.isEmpty()) return
+        val d = resources.displayMetrics.density
+        val sp = resources.displayMetrics.scaledDensity
+        for (seg in lastSegs) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+
+            val time = TextView(this)
+            time.text = "${Regulation.hm(seg.start)}–${Regulation.hm(seg.end)}"
+            time.setTextColor(colorOf(R.color.ds_text_dim))
+            time.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+            time.typeface = android.graphics.Typeface.MONOSPACE
+            time.fontFeatureSettings = "tnum"
+            row.addView(
+                time,
+                LinearLayout.LayoutParams((76 * d).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+            )
+
+            val icon = TextView(this)
+            icon.text = seg.label.substringBefore(' ')
+            icon.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            row.addView(
+                icon,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            )
+
+            val durMin = (seg.end - seg.start).coerceAtLeast(1)
+            val mult = if (dayZoom == 1) 1f else dayZoom * 0.7f
+            val pct = (durMin / 360f * 100f * mult).coerceIn(8f, 100f)
+            val barWrap = LinearLayout(this)
+            barWrap.orientation = LinearLayout.HORIZONTAL
+            val bar = View(this)
+            val marked = lastMarksRaw.any { it.first >= seg.start && it.first <= seg.end }
+            bar.background = segmentBarDrawable(seg.colorRes, marked)
+            barWrap.addView(
+                bar,
+                LinearLayout.LayoutParams(0, (10 * d).toInt(), pct)
+            )
+            barWrap.addView(View(this), LinearLayout.LayoutParams(0, 1, 100f - pct))
+            row.addView(
+                barWrap,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (6 * d).toInt()
+                    marginEnd = (6 * d).toInt()
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+            )
+
+            val dur = TextView(this)
+            dur.text = Regulation.hm(durMin)
+            dur.setTextColor(colorOf(R.color.ds_text))
+            dur.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+            dur.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+            dur.fontFeatureSettings = "tnum"
+            dur.gravity = android.view.Gravity.END
+            row.addView(
+                dur,
+                LinearLayout.LayoutParams((40 * d).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+            )
+
+            val rowH = (when (dayZoom) { 2 -> 28; 3 -> 34; else -> 22 } * d).toInt()
+            dsDayEvents.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    rowH
+                ).apply { topMargin = (3 * d).toInt() }
+            )
+        }
+    }
+
+    /** Смуга сегмента: колір режиму; якщо всередині є позначка порушення — червона рамка. */
+    private fun segmentBarDrawable(colorRes: Int, marked: Boolean): android.graphics.drawable.GradientDrawable {
+        val gd = android.graphics.drawable.GradientDrawable()
+        gd.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        gd.cornerRadius = 2f * resources.displayMetrics.density
+        gd.setColor(colorOf(colorRes))
+        if (marked) {
+            gd.setStroke((2 * resources.displayMetrics.density).toInt(), colorOf(R.color.ds_red))
+        }
+        return gd
+    }
+
+    private fun totalsCell(value: String, label: String, colorRes: Int): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = android.view.Gravity.CENTER_HORIZONTAL
+        col.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val valTv = TextView(this)
+        valTv.text = value
+        valTv.setTextColor(colorOf(colorRes))
+        valTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        valTv.typeface = android.graphics.Typeface.MONOSPACE
+        valTv.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+        valTv.fontFeatureSettings = "tnum"
+        col.addView(valTv)
+        val labTv = TextView(this)
+        labTv.text = label
+        labTv.setTextColor(colorOf(R.color.ds_text_dim))
+        labTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+        col.addView(labTv)
+        return col
+    }
+
+    private fun statsDivider(): android.view.View {
+        val v = android.view.View(this)
+        v.setBackgroundColor(colorOf(R.color.ds_stroke))
+        val lp = LinearLayout.LayoutParams((resources.displayMetrics.density).toInt(), LinearLayout.LayoutParams.MATCH_PARENT)
+        lp.topMargin = (2 * resources.displayMetrics.density).toInt()
+        lp.bottomMargin = (2 * resources.displayMetrics.density).toInt()
+        v.layoutParams = lp
+        return v
     }
 
     /** Найдовша робоча зміна дня: сегменти, розділені відпочинком 3+ годин. */
