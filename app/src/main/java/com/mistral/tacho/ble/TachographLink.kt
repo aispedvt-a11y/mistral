@@ -284,34 +284,56 @@ class TachographLink(context: Context) {
             if (w.isActive) w.cancel()
         }
         lastVuResponseAt = 0L
-        try {
-            val connected = suspendCancellableCoroutine { cont ->
-                val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-                if (newGatt == null) {
-                    cont.resumeWithException(IllegalStateException("connectGatt відхилено"))
-                    return@suspendCancellableCoroutine
-                }
-                connectContinuation.set(cont)
-                cont.invokeOnCancellation {
-                    connectContinuation.compareAndSet(cont, null)
-                    newGatt.disconnect()
-                }
-                gatt = newGatt
-                connectedDevice = device
-            }
-            gatt = connected
-        } catch (e: Exception) {
-            // закриваємо півмережевий GATT, інакше його колбеки продовжать жити
+        var attempt = 0
+        while (true) {
             try {
-                gatt?.close()
-            } catch (_: Exception) {
+                val connected = suspendCancellableCoroutine { cont ->
+                    val newGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+                    if (newGatt == null) {
+                        cont.resumeWithException(IllegalStateException("connectGatt відхилено"))
+                        return@suspendCancellableCoroutine
+                    }
+                    connectContinuation.set(cont)
+                    cont.invokeOnCancellation {
+                        connectContinuation.compareAndSet(cont, null)
+                        newGatt.disconnect()
+                    }
+                    gatt = newGatt
+                    connectedDevice = device
+                }
+                gatt = connected
+                break
+            } catch (e: Exception) {
+                // закриваємо півмережевий GATT, інакше його колбеки продовжать жити
+                try {
+                    gatt?.close()
+                } catch (_: Exception) {
+                }
+                gatt = null
+                connectedDevice = null
+                // dsUiFix39: status=133 під час ініціалізації — повний скидання стану сесії,
+                // пауза ~500 мс і до 2 автоматичних повторів (без повторного пошуку пристрою).
+                if (e is GattInitLostException && attempt < 2) {
+                    attempt++
+                    peerClosed = false
+                    initStarted.set(false)
+                    itsAssembler = com.mistral.tacho.tacho.Ddp.ItsAssembler()
+                    pendingRx.getAndSet(null)?.let { c -> if (c.isActive) c.cancel() }
+                    synchronized(creditLock) { serverCredits = 0 }
+                    log("GATT status=${e.gattStatus} під час ініціалізації — повторна спроба $attempt/2…")
+                    kotlinx.coroutines.delay(2_000L)
+                    continue
+                }
+                throw e
             }
-            gatt = null
-            connectedDevice = null
-            throw e
         }
         log("Готово: канал ${channel.label} встановлено.")
     }
+
+    // dsUiFix39: GATT status=133 під час ініціалізації (типово Xiaomi/Android 13) —
+    // транзієнтна відмова стека; відрізняємо її від інших помилок, щоб зробити ретрай.
+    private class GattInitLostException(val gattStatus: Int) :
+        IllegalStateException("Відключено під час ініціалізації (GATT status=$gattStatus)")
 
     private val gattCallback = object : BluetoothGattCallback() {
 
@@ -329,7 +351,7 @@ class TachographLink(context: Context) {
                     grantCreditWaiters(0, "З'єднання втрачено")
                     connectContinuation.getAndSet(null)?.let { c ->
                         if (c.isActive) {
-                            c.resumeWithException(IllegalStateException("Відключено під час ініціалізації"))
+                            c.resumeWithException(GattInitLostException(status))
                         }
                     }
                     try {

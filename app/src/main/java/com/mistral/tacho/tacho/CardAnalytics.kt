@@ -266,7 +266,16 @@ object CardAnalytics {
             // тижневий відпочинок вихідних має лишатися ОДНИМ ланцюгом, інакше він розпадається на
             // фрагменти — тижневий не зараховується (дев'ятки не скидаються), а хвіст виглядає
             // фальшивою дев'яткою/неповним відпочинком (dsUiFix38).
-            if (tl == null) continue
+            // dsUiFix39: якщо попередній день закінчився АКТИВНІСТЮ (rest-run ще не відкритий),
+            // день без записів мусить САМ відкрити run з 00:00 — інакше весь проміжок «зникає»:
+            // тижневий відпочинок не нараховується і лічильник дев'яток не скидається.
+            if (tl == null) {
+                if (runStart < 0) {
+                    runStart = day * 1440L
+                    realRest = 0
+                }
+                continue
+            }
             for (m in 0 until 1440) {
                 val abs = day * 1440L + m
                 val v = tl[m]
@@ -436,9 +445,9 @@ object CardAnalytics {
         val last = locals.last()
         val lastKey = last.key
         val nowMinOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val nowEpochDay = calendarOf(nowKey).timeInMillis / 86_400_000L
-
-        fun epochDayOf(key: Int): Long = calendarOf(key).timeInMillis / 86_400_000L
+        // dsUiFix39: та сама UTC-арифметика днів, що й у restEntries/shifts (локальний
+        // варіант через calendarOf давав інший зсув індексу доби).
+        val nowEpochDay = epochDayOf(nowKey)
         val byDay = HashMap<Long, IntArray>()
         for (d in locals) byDay[epochDayOf(d.key)] = d.timeline
 
