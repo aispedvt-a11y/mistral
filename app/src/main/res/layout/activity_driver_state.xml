@@ -1792,6 +1792,48 @@
                     android:textColor="@color/ds_text_dim"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="12dp"
+                android:letterSpacing="0.12"
+                android:text="ДІАГНОСТИКА"
+                android:textColor="@color/ds_text_dim"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <!-- dsUiFix40: вигрузка .ddd + лога у приватний репозиторій (не публічна тека) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <Button
+                    android:id="@+id/dsGithubUploadButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Вигрузити .ddd + лог на GitHub" />
+
+                <Button
+                    android:id="@+id/dsGithubTokenButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Токен GitHub…" />
+
+                <TextView
+                    android:id="@+id/dsGithubStatusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text=""
+                    android:textColor="@color/ds_text_dim"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
     </FrameLayout>

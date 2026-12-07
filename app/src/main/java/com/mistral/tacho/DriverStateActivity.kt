@@ -773,12 +773,84 @@ class DriverStateActivity : AppCompatActivity() {
             it.isEnabled = false
             checkForUpdate()
         }
+        findViewById<Button>(R.id.dsGithubUploadButton).setOnClickListener { uploadDiagnostics() }
+        findViewById<Button>(R.id.dsGithubTokenButton).setOnClickListener { promptGithubToken() }
+        updateGithubStatus()
         val ver = try {
             packageManager.getPackageInfo(packageName, 0).versionName
         } catch (_: Exception) {
             "?"
         }
         findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver"
+    }
+
+    // dsUiFix40: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral.
+    private fun githubToken(): String? =
+        uiPrefs().getString("github_token", null)?.takeIf { it.isNotBlank() }
+
+    private fun updateGithubStatus() {
+        val v = findViewById<TextView>(R.id.dsGithubStatusText) ?: return
+        v.text = if (githubToken() == null)
+            "Токен не задано. Натисни «Токен GitHub…» — потрібен токен із правом запису в приватний репозиторій. Вигрузка НЕ у публічну теку."
+        else
+            "Токен збережено лише на цьому пристрої. Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}."
+    }
+
+    private fun promptGithubToken() {
+        val edit = android.widget.EditText(this)
+        edit.hint = "github_pat_… / ghp_…"
+        edit.setText(githubToken() ?: "")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Токен GitHub для вигрузки")
+            .setMessage("Потрібен токен із правом Contents: Read and Write на приватний репозиторій. Токен зберігається тільки на цьому пристрої.")
+            .setView(edit)
+            .setPositiveButton("Зберегти") { _, _ ->
+                uiPrefs().edit().putString("github_token", edit.text.toString().trim()).apply()
+                updateGithubStatus()
+            }
+            .setNegativeButton("Скасувати", null)
+            .show()
+    }
+
+    private fun uploadDiagnostics() {
+        val token = githubToken()
+        if (token == null) {
+            promptGithubToken()
+            return
+        }
+        val btn = findViewById<Button>(R.id.dsGithubUploadButton)
+        val status = findViewById<TextView>(R.id.dsGithubStatusText)
+        btn.isEnabled = false
+        status.text = "Вигрузка…"
+        lifecycleScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                        .format(java.util.Date())
+                    val out = ArrayList<String>()
+                    val bytes = CardStore.rawBytes(applicationContext)
+                    if (bytes != null) {
+                        val cardNo = CardParser.extractCardNumber(bytes) ?: "card"
+                        val name = "uploads/ddd/${cardNo}_$stamp.ddd"
+                        val r = GithubUploader.upload(token, name, bytes, "діагностика: .ddd $stamp (dsUiFix40)")
+                        out.add("ddd ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                    } else {
+                        out.add("ddd: немає збереженої картки — спершу зчитай або імпортуй")
+                    }
+                    val log = AppLog.dump().toByteArray(Charsets.UTF_8)
+                    if (log.isNotEmpty()) {
+                        val name = "uploads/logs/log_$stamp.log"
+                        val r = GithubUploader.upload(token, name, log, "діагностика: лог $stamp (dsUiFix40)")
+                        out.add("лог ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                    }
+                    out.joinToString(";  ")
+                } catch (e: Exception) {
+                    "помилка: ${e.message}"
+                }
+            }
+            status.text = res
+            btn.isEnabled = true
+        }
     }
 
     private fun renderSettings() {
