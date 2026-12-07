@@ -531,15 +531,27 @@ class DriverStateActivity : AppCompatActivity() {
                         "Немає зв'язку з GitHub — спробуйте пізніше"
                     return@launch
                 }
-                if (AppUpdater.knownETag(this@DriverStateActivity) == null) {
+                // dsUiFix42: перша перевірка звіряє реліз з часом ВСТАНОВЛЕННЯ APK,
+                // інакше реліз, опублікований між встановленням і першим запуском,
+                // «поглинається» як вже-бачений без пропозиції оновлення.
+                val firstRun = AppUpdater.knownETag(this@DriverStateActivity) == null
+                val installed = AppUpdater.installedAt(this@DriverStateActivity)
+                val fresherThanInstall = firstRun && installed != null &&
+                    (AppUpdater.releaseEpochMs(latest) ?: 0L) > installed
+                if (firstRun && !fresherThanInstall) {
                     AppUpdater.saveKnownETag(this@DriverStateActivity, latest)
                     findViewById<TextView>(R.id.dsUpdateStatusText)?.text = "Версія актуальна ✓"
                     return@launch
                 }
-                if (AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
+                if (fresherThanInstall || AppUpdater.updateAvailable(this@DriverStateActivity, latest)) {
                     updateButton.visibility = android.view.View.VISIBLE
                     findViewById<TextView>(R.id.dsUpdateStatusText)?.text =
-                        "Доступне оновлення — кнопка на головному екрані"
+                        "Доступне оновлення — завантажую…"
+                    // dsUiFix42: автоматичне завантаження — один раз на реліз.
+                    if (AppUpdater.offeredETag(this@DriverStateActivity) != latest) {
+                        AppUpdater.saveOfferedETag(this@DriverStateActivity, latest)
+                        startUpdateDownload()
+                    }
                 } else {
                     findViewById<TextView>(R.id.dsUpdateStatusText)?.text = "Версія актуальна ✓"
                 }
@@ -554,17 +566,26 @@ class DriverStateActivity : AppCompatActivity() {
     private fun onUpdateClicked() {
         updateButton.isEnabled = false
         updateButton.text = "Завантаження оновлення…"
+        startUpdateDownload()
+    }
+
+    /** dsUiFix42: спільний шлях завантаження APK для кнопки й для автооновлення. */
+    private fun startUpdateDownload() {
         lifecycleScope.launch {
             val id = AppUpdater.enqueueDownload(this@DriverStateActivity)
             val uri = AppUpdater.awaitDownload(this@DriverStateActivity, id)
             if (uri == null) {
                 updateButton.isEnabled = true
                 updateButton.text = "⬇ Помилка завантаження — спробувати ще"
+                findViewById<TextView>(R.id.dsUpdateStatusText)?.text =
+                    "Помилка завантаження оновлення — спробуємо пізніше"
                 return@launch
             }
-            AppUpdater.latestETag()?.let { AppUpdater.saveKnownETag(this@DriverStateActivity, it) }
             val pm = packageManager
             if (pm.canRequestPackageInstalls()) {
+                // dsUiFix42: knownETag фіксуємо лише коли встановлення реально стартує —
+                // інакше оновлення «поглинається», хоч APK ще старий.
+                AppUpdater.latestETag()?.let { AppUpdater.saveKnownETag(this@DriverStateActivity, it) }
                 startActivity(AppUpdater.installIntent(uri))
             } else {
                 val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)

@@ -13,6 +13,8 @@ import java.net.URL
 /**
  * Перевірка оновлень і завантаження нового APK з гілки доставлення.
  * Порівнюємо ETag (sha блоба) з тим, що бачили минулого разу.
+ * dsUiFix42: при першій перевірці звіряємо мітку релізу з часом ВСТАНОВЛЕННЯ APK
+ * (lastUpdateTime), інакше свіжий реліз «поглинається» першим запуском.
  */
 object AppUpdater {
     const val APK_URL =
@@ -23,6 +25,7 @@ object AppUpdater {
 
     private const val PREFS = "app_update"
     private const val KEY_ETAG = "latest_etag"
+    private const val KEY_OFFERED = "offered_etag"
 
     fun knownETag(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ETAG, null)
@@ -30,6 +33,31 @@ object AppUpdater {
     fun saveKnownETag(context: Context, etag: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_ETAG, etag).apply()
+    }
+
+    /** dsUiFix42: реліз, для якого оновлення вже пропонували (щоб не качати повторно). */
+    fun offeredETag(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_OFFERED, null)
+
+    fun saveOfferedETag(context: Context, etag: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_OFFERED, etag).apply()
+    }
+
+    /** dsUiFix42: час встановлення поточного APK (epoch мс), або null якщо невідомо. */
+    fun installedAt(context: Context): Long? = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    } catch (_: Exception) {
+        null
+    }
+
+    /** dsUiFix42: ISO-мітку релізу ("2026-12-07T22:44:17Z") → epoch мс, або null. */
+    fun releaseEpochMs(iso: String): Long? = try {
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.parse(iso)?.time
+    } catch (_: Exception) {
+        null
     }
 
     /**
