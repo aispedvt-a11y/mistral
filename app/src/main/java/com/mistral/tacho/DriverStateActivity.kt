@@ -1292,7 +1292,24 @@ class DriverStateActivity : AppCompatActivity() {
         val stats = CardAnalytics.analyze(dailies)
         val weeklies = entries.filter { it.finished && !it.longPause && it.restLikeMinutes >= 1440 }
         val lastWeeklyKey = weeklies.lastOrNull()?.key ?: 0
-        val nines = entries.filter { it.finished && it.key > lastWeeklyKey && it.minutes in 540..659 }
+        // dsUiFix38: та сама формула дев'ятки, що й у CardAnalytics.analyze —
+        // rest+«невідомо» в межах 9:00..10:59, щонайменше 7:30 реального rest, мінус спліт 3+9.
+        // Інакше лічильник на «Тижні» розходиться з головним екраном.
+        val split9Keys = HashSet<Int>()
+        for (i in 1 until entries.size) {
+            val r = entries[i]
+            val p = entries[i - 1]
+            if (r.finished && r.restLikeMinutes >= 540 && r.restLikeMinutes < 660 &&
+                p.finished && p.restLikeMinutes >= 180 && p.restLikeMinutes < 540 &&
+                (r.endStreamAbs - p.startStreamAbs) <= 1440L + 60L
+            ) {
+                split9Keys.add(r.key)
+            }
+        }
+        val nines = entries.filter {
+            it.finished && it.key > lastWeeklyKey && it.key !in split9Keys &&
+                it.restLikeMinutes >= 540 && it.restLikeMinutes < 660 && it.minutes >= 450
+        }
         val tens = CardAnalytics.shifts(dailies).filter { it.drivingMinutes > 540 && it.endDayKey > lastWeeklyKey }
 
         // --- 144h: картка з заголовком-рядком (еталон WeeklyScreen) ---
@@ -1697,6 +1714,10 @@ class DriverStateActivity : AppCompatActivity() {
             val marks = chk.marks
             val markers = ArrayList<Int>()
             for (r in restByEnd[d.key].orEmpty()) {
+                // dsUiFix38: відпочинок, що ще триває (дані обриваються на ньому), не оцінюємо —
+                // він може дорости до 9:00/11:00 або тижневого; поточний день не має
+                // червоніти через неповний відпочинок, що ще триває.
+                if (!r.finished && !r.longPause) continue
                 // Порівнюємо rest+«невідомо»: хвилини без карти вночі — це стоянка, а не порушення.
                 when {
                     r.longPause ->
