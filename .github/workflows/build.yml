@@ -16,6 +16,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Apply UI patch (38/144 dsUiFix38)
+        run: |
+          if [ -f patches/fix38.b64 ]; then
+            base64 -d patches/fix38.b64 | gunzip > /tmp/fix38.patch
+            if grep -rq "dsUiFix38" app/src/main; then
+              echo "patch 38 already applied"
+            else
+              git apply /tmp/fix38.patch && echo "patch 38 applied"
+            fi
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
