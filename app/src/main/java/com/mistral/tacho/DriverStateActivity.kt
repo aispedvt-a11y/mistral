@@ -784,7 +784,8 @@ class DriverStateActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver"
     }
 
-    // dsUiFix40: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral.
+    // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
+    // (main лишається чистим для сирців; старі файли на main не чіпаємо).
     private fun githubToken(): String? =
         uiPrefs().getString("github_token", null)?.takeIf { it.isNotBlank() }
 
@@ -793,7 +794,7 @@ class DriverStateActivity : AppCompatActivity() {
         v.text = if (githubToken() == null)
             "Токен не задано. Натисни «Токен GitHub…» — потрібен токен із правом запису в приватний репозиторій. Вигрузка НЕ у публічну теку."
         else
-            "Токен збережено лише на цьому пристрої. Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}."
+            "Токен збережено лише на цьому пристрої. Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}, гілка ${GithubUploader.BRANCH} (dsUiFix41)."
     }
 
     private fun promptGithubToken() {
@@ -832,7 +833,7 @@ class DriverStateActivity : AppCompatActivity() {
                     if (bytes != null) {
                         val cardNo = CardParser.extractCardNumber(bytes) ?: "card"
                         val name = "uploads/ddd/${cardNo}_$stamp.ddd"
-                        val r = GithubUploader.upload(token, name, bytes, "діагностика: .ddd $stamp (dsUiFix40)")
+                        val r = GithubUploader.upload(token, name, bytes, "діагностика: .ddd $stamp (dsUiFix41)")
                         out.add("ddd ${if (r == "OK") "✓" else "✗ $r"} → $name")
                     } else {
                         out.add("ddd: немає збереженої картки — спершу зчитай або імпортуй")
@@ -840,7 +841,7 @@ class DriverStateActivity : AppCompatActivity() {
                     val log = AppLog.dump().toByteArray(Charsets.UTF_8)
                     if (log.isNotEmpty()) {
                         val name = "uploads/logs/log_$stamp.log"
-                        val r = GithubUploader.upload(token, name, log, "діагностика: лог $stamp (dsUiFix40)")
+                        val r = GithubUploader.upload(token, name, log, "діагностика: лог $stamp (dsUiFix41)")
                         out.add("лог ${if (r == "OK") "✓" else "✗ $r"} → $name")
                     }
                     out.joinToString(";  ")
