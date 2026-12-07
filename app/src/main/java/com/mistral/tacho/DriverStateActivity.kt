@@ -525,10 +525,14 @@ class DriverStateActivity : AppCompatActivity() {
     private fun checkForUpdate() {
         lifecycleScope.launch {
             try {
-                val latest = AppUpdater.latestETag()
+                // dsUiFix43: релізи приватні — перевірка йде з токеном користувача (як для діагностики).
+                val latest = AppUpdater.latestETag(githubToken())
                 if (latest == null) {
                     findViewById<TextView>(R.id.dsUpdateStatusText)?.text =
-                        "Немає зв'язку з GitHub — спробуйте пізніше"
+                        if (githubToken() == null)
+                            "Релізи приватні — задайте токен GitHub у налаштуваннях (dsUiFix43)"
+                        else
+                            "Немає зв'язку з GitHub (${AppUpdater.lastCheckError ?: "невідома помилка"})"
                     return@launch
                 }
                 // dsUiFix42: перша перевірка звіряє реліз з часом ВСТАНОВЛЕННЯ APK,
@@ -572,7 +576,8 @@ class DriverStateActivity : AppCompatActivity() {
     /** dsUiFix42: спільний шлях завантаження APK для кнопки й для автооновлення. */
     private fun startUpdateDownload() {
         lifecycleScope.launch {
-            val id = AppUpdater.enqueueDownload(this@DriverStateActivity)
+            // dsUiFix43: завантаження APK також автентифіковане, інакше DownloadManager отримає 404.
+            val id = AppUpdater.enqueueDownload(this@DriverStateActivity, githubToken())
             val uri = AppUpdater.awaitDownload(this@DriverStateActivity, id)
             if (uri == null) {
                 updateButton.isEnabled = true
@@ -585,7 +590,7 @@ class DriverStateActivity : AppCompatActivity() {
             if (pm.canRequestPackageInstalls()) {
                 // dsUiFix42: knownETag фіксуємо лише коли встановлення реально стартує —
                 // інакше оновлення «поглинається», хоч APK ще старий.
-                AppUpdater.latestETag()?.let { AppUpdater.saveKnownETag(this@DriverStateActivity, it) }
+                AppUpdater.latestETag(githubToken())?.let { AppUpdater.saveKnownETag(this@DriverStateActivity, it) }
                 startActivity(AppUpdater.installIntent(uri))
             } else {
                 val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)

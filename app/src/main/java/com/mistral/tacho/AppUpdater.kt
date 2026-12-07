@@ -60,11 +60,22 @@ object AppUpdater {
         null
     }
 
+    /** dsUiFix43: причина останньої невдалої перевірки — показуємо користувачеві в статусі. */
+    var lastCheckError: String? = null
+        private set
+
     /**
      * Токен свіжого APK (asset updated_at з GitHub API) або null.
-     * API не редіректить — на відміну від HEAD releases/download, який ламав перевірку.
+     * dsUiFix43: репозиторій релізів ПРИВАТНИЙ — без токена API відповідає 404,
+     * тому це й було «Немає зв'язку» попри робочий інтернет. Якщо API недоступний,
+     * запасний шлях — HEAD releases/download (редирект на S3, беремо ETag об'єкта).
      */
-    suspend fun latestETag(): String? = withContext(Dispatchers.IO) {
+    suspend fun latestETag(token: String?): String? = withContext(Dispatchers.IO) {
+        lastCheckError = null
+        apiETag(token) ?: assetETag(token)
+    }
+
+    private fun apiETag(token: String?): String? {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(RELEASE_API).openConnection() as HttpURLConnection).apply {
@@ -73,17 +84,47 @@ object AppUpdater {
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "MistralTacho")
+                if (token != null) setRequestProperty("Authorization", "Bearer $token")
             }
-            if (conn.responseCode == 200) {
+            val code = conn.responseCode
+            if (code == 200) {
                 val body = conn.inputStream.use { it.readBytes().decodeToString() }
-                Regex("\"updated_at\"\\s*:\\s*\"([^\"]+)\"").findAll(body)
+                return Regex("\"updated_at\"\\s*:\\s*\"([^\"]+)\"").findAll(body)
                     .mapNotNull { it.groupValues.getOrNull(1) }
                     .maxOrNull()
-            } else {
-                null
             }
-        } catch (_: Exception) {
-            null
+            lastCheckError = "API: HTTP $code"
+            return null
+        } catch (e: Exception) {
+            lastCheckError = "API: ${e.javaClass.simpleName}"
+            return null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    /** dsUiFix43: запасний шлях без api.github.com — заголовки S3-об'єкта після редиректу. */
+    private fun assetETag(token: String?): String? {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(APK_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", "MistralTacho")
+                if (token != null) setRequestProperty("Authorization", "Bearer $token")
+            }
+            val code = conn.responseCode
+            if (code == 200) {
+                val id = conn.getHeaderField("ETag")?.trim('"')
+                    ?: conn.getHeaderField("Last-Modified")
+                if (id != null) return "dl:$id"
+            }
+            lastCheckError = (lastCheckError?.plus("; ") ?: "") + "download: HTTP $code"
+            return null
+        } catch (e: Exception) {
+            lastCheckError = (lastCheckError?.plus("; ") ?: "") + "download: ${e.javaClass.simpleName}"
+            return null
         } finally {
             try { conn?.disconnect() } catch (_: Exception) {}
         }
@@ -92,7 +133,7 @@ object AppUpdater {
     fun updateAvailable(context: Context, latest: String?): Boolean =
         latest != null && latest != knownETag(context)
 
-    suspend fun enqueueDownload(context: Context): Long = withContext(Dispatchers.IO) {
+    suspend fun enqueueDownload(context: Context, token: String?): Long = withContext(Dispatchers.IO) {
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val req = DownloadManager.Request(Uri.parse(APK_URL)).apply {
             setTitle("Mistral Tacho — нова версія")
@@ -101,6 +142,8 @@ object AppUpdater {
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "mistral-tacho-update.apk")
             setAllowedOverMetered(true)
+            // dsUiFix43: релізи приватні — без заголовка DownloadManager отримає 404.
+            if (token != null) addRequestHeader("Authorization", "Bearer $token")
         }
         dm.enqueue(req)
     }
