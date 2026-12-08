@@ -810,7 +810,9 @@ class DriverStateActivity : AppCompatActivity() {
             it.isEnabled = false
             checkForUpdate()
         }
-        findViewById<Button>(R.id.dsGithubUploadButton).setOnClickListener { uploadDiagnostics() }
+        // dsUiFix49: окремі кнопки для .ddd і лога — вивантажуємо тільки те, що треба.
+        findViewById<Button>(R.id.dsUploadDddButton).setOnClickListener { uploadDiagnostics("ddd") }
+        findViewById<Button>(R.id.dsUploadLogButton).setOnClickListener { uploadDiagnostics("log") }
         findViewById<Button>(R.id.dsGithubTokenButton).setOnClickListener { promptGithubToken() }
         updateGithubStatus()
         val ver = try {
@@ -819,7 +821,9 @@ class DriverStateActivity : AppCompatActivity() {
             "?"
         }
         // dsUiFix46: на екрані видно і версію, і маркер зміни — без плутанини, який реліз встановлено.
-        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix48"
+        // dsUiFix49: у полі видно і версію, і точний час збірки APK.
+        findViewById<TextView>(R.id.dsVersionText).text =
+            "Версія $ver · dsUiFix49 · збірка ${com.mistral.tacho.BuildConfig.BUILD_TIME}"
     }
 
     // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
@@ -860,36 +864,42 @@ class DriverStateActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun uploadDiagnostics() {
+    // dsUiFix49: розділене вивантаження діагностики — kind = "ddd" | "log".
+    private fun uploadDiagnostics(kind: String) {
         val token = githubToken()
         if (token == null) {
             promptGithubToken()
             return
         }
-        val btn = findViewById<Button>(R.id.dsGithubUploadButton)
+        val btn = findViewById<Button>(if (kind == "ddd") R.id.dsUploadDddButton else R.id.dsUploadLogButton)
         val status = findViewById<TextView>(R.id.dsGithubStatusText)
         btn.isEnabled = false
-        status.text = "Вигрузка…"
+        status.text = "Вивантаження…"
         lifecycleScope.launch {
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                         .format(java.util.Date())
                     val out = ArrayList<String>()
-                    val bytes = CardStore.rawBytes(applicationContext)
-                    if (bytes != null) {
-                        val cardNo = CardParser.extractCardNumber(bytes) ?: "card"
-                        val name = "uploads/ddd/${cardNo}_$stamp.ddd"
-                        val r = GithubUploader.upload(token, name, bytes, "діагностика: .ddd $stamp (dsUiFix41)")
-                        out.add("ddd ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                    if (kind == "ddd") {
+                        val bytes = CardStore.rawBytes(applicationContext)
+                        if (bytes != null) {
+                            val cardNo = CardParser.extractCardNumber(bytes) ?: "card"
+                            val name = "uploads/ddd/${cardNo}_$stamp.ddd"
+                            val r = GithubUploader.upload(token, name, bytes, "діагностика: .ddd $stamp (dsUiFix49)")
+                            out.add("ddd ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                        } else {
+                            out.add("ddd: немає збереженої картки — спершу зчитай або імпортуй")
+                        }
                     } else {
-                        out.add("ddd: немає збереженої картки — спершу зчитай або імпортуй")
-                    }
-                    val log = AppLog.dump().toByteArray(Charsets.UTF_8)
-                    if (log.isNotEmpty()) {
-                        val name = "uploads/logs/log_$stamp.log"
-                        val r = GithubUploader.upload(token, name, log, "діагностика: лог $stamp (dsUiFix41)")
-                        out.add("лог ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                        val log = AppLog.dump().toByteArray(Charsets.UTF_8)
+                        if (log.isNotEmpty()) {
+                            val name = "uploads/logs/log_$stamp.log"
+                            val r = GithubUploader.upload(token, name, log, "діагностика: лог $stamp (dsUiFix49)")
+                            out.add("лог ${if (r == "OK") "✓" else "✗ $r"} → $name")
+                        } else {
+                            out.add("лог: порожній")
+                        }
                     }
                     out.joinToString(";  ")
                 } catch (e: Exception) {

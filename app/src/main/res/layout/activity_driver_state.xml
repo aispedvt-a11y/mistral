@@ -1813,11 +1813,18 @@
                 android:orientation="vertical"
                 android:padding="12dp">
 
+                <!-- dsUiFix49: окремі кнопки для .ddd і лога -->
                 <Button
-                    android:id="@+id/dsGithubUploadButton"
+                    android:id="@+id/dsUploadDddButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Вигрузити .ddd + лог на GitHub" />
+                    android:text="Вигрузити .ddd на GitHub" />
+
+                <Button
+                    android:id="@+id/dsUploadLogButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Вигрузити лог на GitHub" />
 
                 <Button
                     android:id="@+id/dsGithubTokenButton"
