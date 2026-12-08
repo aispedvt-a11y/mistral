@@ -716,6 +716,16 @@ class DriverStateActivity : AppCompatActivity() {
         updateBottomNav()
     }
 
+    // dsUiFix47: перевірка оновлень при кожному поверненні активності на передній план —
+    // користувач не мусить відкривати налаштування, щоб побачити новий реліз.
+    // Перший resume пропускаємо: onCreate вже запустив перевірку.
+    private var updateCheckedOnce = false
+    override fun onResume() {
+        super.onResume()
+        if (updateCheckedOnce) checkForUpdate()
+        updateCheckedOnce = true
+    }
+
     override fun onBackPressed() {
         val inSection = detailsScroll.visibility == android.view.View.VISIBLE ||
             weeklyScroll.visibility == android.view.View.VISIBLE ||
@@ -808,7 +818,7 @@ class DriverStateActivity : AppCompatActivity() {
             "?"
         }
         // dsUiFix46: на екрані видно і версію, і маркер зміни — без плутанини, який реліз встановлено.
-        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix46"
+        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix47"
     }
 
     // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
