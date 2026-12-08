@@ -37,6 +37,9 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+        // dsUiFix44: токен діагностики підставляє CI зі секрету DIAG_TOKEN;
+        // у публічному репозиторії його немає — тільки в зібраному APK.
+        buildConfigField("String", "DIAG_TOKEN", "\"" + (System.getenv("DIAG_TOKEN") ?: "") + "\"")
     }
 
     buildFeatures {
