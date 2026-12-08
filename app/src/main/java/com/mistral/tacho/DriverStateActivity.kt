@@ -807,7 +807,8 @@ class DriverStateActivity : AppCompatActivity() {
         } catch (_: Exception) {
             "?"
         }
-        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver"
+        // dsUiFix46: на екрані видно і версію, і маркер зміни — без плутанини, який реліз встановлено.
+        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix46"
     }
 
     // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
