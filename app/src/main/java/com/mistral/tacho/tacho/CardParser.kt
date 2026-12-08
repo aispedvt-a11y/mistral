@@ -639,7 +639,11 @@ object CardParser {
             if (currLen < 12 || currLen > 8192 || pos + currLen > buf.size) break
             val dateSec = u32(buf, pos + 4)
             val distanceKm = be16(buf, pos + 10)
-            val daily = buildDaily(dateSec, distanceKm, buf, pos + 12, currLen - 12) ?: break
+            // dsUiFix45: «незавершена» — лише доба, що збігається зі сьогоднішньою локальною датою.
+            // Найпізніший запис не підходить: після півночі це вчорашня ЗАВЕРШЕНА доба, і заливання
+            // її хвоста «немає даних» стерло б реальний вечірній відпочинок (62:11, спліти 3+9).
+            val daily = buildDaily(dateSec, distanceKm, buf, pos + 12, currLen - 12,
+                recordDayKey(dateSec) == todayKey()) ?: break
             result.add(daily)
             if (prevLen <= 0 || prevLen > buf.size) break
             pos -= prevLen
@@ -649,13 +653,27 @@ object CardParser {
         return result
     }
 
+    /** dsUiFix45: ключ доби (yyyyMMdd) локальної дати пристрою. */
+    private fun todayKey(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
+    }
+
+    /** dsUiFix45: ключ доби (yyyyMMdd) запису за його UTC-міткою (локальна дата пристрою). */
+    private fun recordDayKey(dateSec: Long): Int {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = dateSec * 1000
+        return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
+    }
+
     /** Розшифровує один денний запис: дату, пробіг і хвилинну шкалу активності. */
     private fun buildDaily(
         dateSec: Long,
         distanceKm: Int,
         buf: ByteArray,
         offset: Int,
-        bytesLen: Int
+        bytesLen: Int,
+        ongoingDay: Boolean = false
     ): DailyActivity? {
         if (dateSec < 631152000L || dateSec > System.currentTimeMillis() / 1000 + 172800L) return null
         val cal = Calendar.getInstance()
@@ -700,15 +718,20 @@ object CardParser {
             prevIsChange = true
         }
         // Остання зміна діє до півночі.
+        // dsUiFix45: для поточної (незавершеної) доби хвість після останнього запису = «немає даних»,
+        // щоб не домальовувати активність до півночі — інакше незавершена зміна (напр., «водіння з 09:27»)
+        // виглядає як доба безперервної роботи, і день помилково фарбується червоним.
         var m = prevMinute
-        val tailValue = when {
-            !prevNoCard -> prevType
-            prevIsChange -> { manual += (1440 - prevMinute).coerceAtLeast(0); prevType }
-            else -> -1
-        }
-        while (m < 1440) {
-            if (timeline[m] == -1) timeline[m] = tailValue
-            m++
+        if (!ongoingDay) {
+            val tailValue = when {
+                !prevNoCard -> prevType
+                prevIsChange -> { manual += (1440 - prevMinute).coerceAtLeast(0); prevType }
+                else -> -1
+            }
+            while (m < 1440) {
+                if (timeline[m] == -1) timeline[m] = tailValue
+                m++
+            }
         }
 
         var driving = 0; var available = 0; var work = 0; var rest = 0
