@@ -34,10 +34,10 @@ android {
         applicationId = "com.mistral.tacho"
         minSdk = 26
         targetSdk = 34
-        // dsUiFix47: версія збірки = номер зміни (144-проєкту), щоб на екрані було видно,
+        // dsUiFix48: версія збірки = номер зміни (144-проєкту), щоб на екрані було видно,
         // який саме реліз встановлено і чи підтягнулося автооновлення.
-        versionCode = 47
-        versionName = "1.47"
+        versionCode = 48
+        versionName = "1.48"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         // dsUiFix44: токен діагностики підставляє CI зі секрету DIAG_TOKEN;
         // у публічному репозиторії його немає — тільки в зібраному APK.

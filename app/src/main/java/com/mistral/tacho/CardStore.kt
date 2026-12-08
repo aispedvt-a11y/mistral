@@ -47,6 +47,14 @@ object CardStore {
         }
     }
 
+    /** dsUiFix48: epoch-секунди моменту зчитування збереженої картки (для parse). */
+    fun savedReadTimeSec(context: Context): Long = try {
+        val f = File(context.filesDir, FILE_NAME)
+        if (f.exists() && f.length() > 0) f.lastModified() / 1000L else 0L
+    } catch (_: Exception) {
+        0L
+    }
+
     /** Зберегти сирі байти .ddd у внутрішню пам'ять застосунку. */
     fun save(context: Context, bytes: ByteArray) {
         try {
@@ -71,7 +79,9 @@ object CardStore {
         try {
             val f = File(context.filesDir, FILE_NAME)
             if (f.exists() && f.length() > 0) {
-                info = CardParser.parse(f.readBytes())
+                // dsUiFix48: час зчитування = час запису файлу; інакше наступного дня
+                // «незавершена» доба зчитування знову домальовувалась до півночі (dsUiFix45).
+                info = CardParser.parse(f.readBytes(), savedReadTimeSec(context))
             }
         } catch (_: Exception) {
             // Пошкоджений/несумісний файл — ігноруємо, показуємо стан «не зчитано».

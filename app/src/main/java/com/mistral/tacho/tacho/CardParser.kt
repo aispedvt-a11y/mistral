@@ -213,7 +213,13 @@ object CardParser {
         return null
     }
 
-    fun parse(data: ByteArray): CardInfo {
+    /**
+     * dsUiFix48: readTimeSec - epoch-секунди моменту зчитування цієї карточки.
+     * Доба, в яку відбулось зчитування, вважається «незавершеною» незалежно від того,
+     * якого числа її парсять (збережену картку перечитують з CardStore і наступного дня).
+     * 0 = час зчитування невідомий (стара поведінка dsUiFix45 - «незавершена» = сьогоднішня доба).
+     */
+    fun parse(data: ByteArray, readTimeSec: Long = 0L): CardInfo {
         val files = splitFiles(data)
         var surname: String? = null
         var firstNames: String? = null
@@ -256,7 +262,7 @@ object CardParser {
             // EF 050e Card_Download: LastCardDownload — TimeReal 4Б (unix).
             if (ef.size >= 4) lastDownload = epochSec(ef, 0).takeIf { it > 631152000L }
         }
-        val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it) } ?: emptyList()
+        val dailies = files[FID_DRIVER_ACTIVITY]?.let { parseDailyActivities(it, readTimeSec) } ?: emptyList()
         val places = parsePlaces(data)
         val specificConditions = parseSpecificConditions(data)
         val events = parseEventFaults(data, kind = 0)
@@ -615,7 +621,7 @@ object CardParser {
      * EF 0504: кільцевий буфер денних записів. Йдемо від найновішого запису назад
      * через довжини записів (кожен запис містить довжину попереднього), як у еталонних парсерів.
      */
-    fun parseDailyActivities(ef: ByteArray): List<DailyActivity> {
+    fun parseDailyActivities(ef: ByteArray, readTimeSec: Long = 0L): List<DailyActivity> {
         val result = ArrayList<DailyActivity>()
         if (ef.size < 12) return result
         val buf = ef.copyOfRange(4, ef.size)
@@ -642,8 +648,11 @@ object CardParser {
             // dsUiFix45: «незавершена» — лише доба, що збігається зі сьогоднішньою локальною датою.
             // Найпізніший запис не підходить: після півночі це вчорашня ЗАВЕРШЕНА доба, і заливання
             // її хвоста «немає даних» стерло б реальний вечірній відпочинок (62:11, спліти 3+9).
+            // dsUiFix48: орієнтир - доба МОМЕНТУ ЗЧИТУВАННЯ (readTimeSec), а не сьогоднішня дата:
+            // збережену картку перечитують щодня, і «сьогоднішня дата» перестає збігатися
+            // з добою зчитування - фантомний хвіст (домальована до півночі активність) повертався.
             val daily = buildDaily(dateSec, distanceKm, buf, pos + 12, currLen - 12,
-                recordDayKey(dateSec) == todayKey()) ?: break
+                recordDayKey(dateSec) == readDayKey(readTimeSec)) ?: break
             result.add(daily)
             if (prevLen <= 0 || prevLen > buf.size) break
             pos -= prevLen
@@ -656,6 +665,14 @@ object CardParser {
     /** dsUiFix45: ключ доби (yyyyMMdd) локальної дати пристрою. */
     private fun todayKey(): Int {
         val cal = Calendar.getInstance()
+        return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
+    }
+
+    /** dsUiFix48: ключ доби моменту зчитування; 0/невідомо -> стара поведінка (сьогоднішня доба). */
+    private fun readDayKey(readTimeSec: Long): Int {
+        if (readTimeSec <= 0L) return todayKey()
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = readTimeSec * 1000L
         return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
     }
 

@@ -182,7 +182,8 @@ class DriverStateActivity : AppCompatActivity() {
                         ?: throw IllegalStateException("Не вдалося відкрити файл")
                 }
                 logLine("Імпорт .ddd: ${bytes.size} Б")
-                val info = CardParser.parse(bytes)
+                // dsUiFix48: момент імпорту = момент зчитування
+                val info = CardParser.parse(bytes, System.currentTimeMillis() / 1000L)
                 CardStore.info = info
                 CardStore.save(applicationContext, bytes)
                 logLine("EF-файлів: ${info.fileCount}, добових записів: ${info.dailyActivities.size}")
@@ -818,7 +819,7 @@ class DriverStateActivity : AppCompatActivity() {
             "?"
         }
         // dsUiFix46: на екрані видно і версію, і маркер зміни — без плутанини, який реліз встановлено.
-        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix47"
+        findViewById<TextView>(R.id.dsVersionText).text = "Версія $ver · dsUiFix48"
     }
 
     // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
@@ -2774,7 +2775,8 @@ class DriverStateActivity : AppCompatActivity() {
                 CardStore.save(applicationContext, payload)
                 logLine("Картку зчитано з кардридера: ${payload.size} Б")
                 try {
-                    CardStore.info = CardParser.parse(payload)
+                    // dsUiFix48: свіже зчитування з кардрідера
+                    CardStore.info = CardParser.parse(payload, System.currentTimeMillis() / 1000L)
                     logLine("Картка: ${CardStore.info?.fullName ?: "?"}, файлів: ${CardStore.info?.fileCount}")
                 } catch (e: Exception) {
                     logLine("Розбір .ddd не вдався: ${e.message}")

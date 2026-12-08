@@ -204,7 +204,8 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "Файл порожній або недоступний"
                 return@launch
             }
-            val info = CardParser.parse(bytes)
+            // dsUiFix48: момент імпорту = момент зчитування
+            val info = CardParser.parse(bytes, System.currentTimeMillis() / 1000L)
             if (info.fileCount == 0) {
                 statusText.text = "Файл не схожий на .ddd"
                 appendLog("Імпорт: файл не розпізнано (${bytes.size} Байт)")

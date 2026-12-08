@@ -87,7 +87,8 @@ object CardDownload {
         log("Картку зчитано: ${transfer.payload.size} Б, блоків: ${transfer.submessages}, об'єктів: ${transfer.tlvObjects}")
 
         try {
-            val info = CardParser.parse(transfer.payload)
+            // dsUiFix48: свіже зчитування — доба зчитування = поточна доба пристрою
+            val info = CardParser.parse(transfer.payload, System.currentTimeMillis() / 1000L)
             CardStore.info = info
             log(
                 "Картка: ${info.fullName ?: "?"}, файлів: ${info.fileCount}, " +
