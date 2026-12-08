@@ -812,15 +812,24 @@ class DriverStateActivity : AppCompatActivity() {
 
     // dsUiFix41: вигрузка діагностики (.ddd + лог) у приватний репозиторій mistral, гілка diag
     // (main лишається чистим для сирців; старі файли на main не чіпаємо).
-    private fun githubToken(): String? =
-        uiPrefs().getString("github_token", null)?.takeIf { it.isNotBlank() }
+    private fun githubToken(): String? {
+        // dsUiFix44: спочатку токен користувача, потім вбудований із CI-секрету DIAG_TOKEN
+        // (переживає перевстановлення, бо зашитий в APK, а не в налаштуваннях).
+        return uiPrefs().getString("github_token", null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DIAG_TOKEN.takeIf { it.isNotBlank() }
+    }
 
     private fun updateGithubStatus() {
         val v = findViewById<TextView>(R.id.dsGithubStatusText) ?: return
-        v.text = if (githubToken() == null)
-            "Токен не задано. Натисни «Токен GitHub…» — потрібен токен із правом запису в приватний репозиторій. Вигрузка НЕ у публічну теку."
-        else
-            "Токен збережено лише на цьому пристрої. Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}, гілка ${GithubUploader.BRANCH} (dsUiFix41)."
+        val manual = uiPrefs().getString("github_token", null)?.takeIf { it.isNotBlank() } != null
+        v.text = when {
+            manual ->
+                "Токен збережено лише на цьому пристрої. Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}, гілка ${GithubUploader.BRANCH} (dsUiFix41)."
+            githubToken() != null ->
+                "Використовується вбудований токен (dsUiFix44). Ціль: приватний репозиторій ${GithubUploader.OWNER}/${GithubUploader.REPO}, гілка ${GithubUploader.BRANCH}."
+            else ->
+                "Токен не задано. Натисни «Токен GitHub…» — потрібен токен із правом запису в приватний репозиторій. Вигрузка НЕ у публічну теку."
+        }
     }
 
     private fun promptGithubToken() {
