@@ -150,6 +150,8 @@ class DriverStateActivity : AppCompatActivity() {
     private var autoConnectPending: Boolean = false
     private lateinit var connectButton: Button
     private var bordersTab: Int = 0
+    // dsUiFix61: активний фільтр по країні на вкладці «Кордони» (null = показати все)
+    private var bordersCountry: String? = null
     private lateinit var glDailyLeftText: TextView
     private lateinit var glWeeklyLeftText: TextView
     private lateinit var glActionText: TextView
@@ -850,6 +852,9 @@ class DriverStateActivity : AppCompatActivity() {
             else ->
                 "Токен не задано. Натисни «Токен GitHub…» — потрібен токен із правом запису в приватний репозиторій. Вигрузка НЕ у публічну теку."
         }
+        // dsUiFix70: коли була остання вигрузка
+        val lastUp = uiPrefs().getString("last_upload", null)
+        if (lastUp != null) v.append("\nОстання вигрузка: $lastUp")
     }
 
     private fun promptGithubToken() {
@@ -912,6 +917,13 @@ class DriverStateActivity : AppCompatActivity() {
             }
             status.text = res
             btn.isEnabled = true
+            // dsUiFix70: запам'ятовуємо час останньої вигрузки — показуємо у статусі
+            if (res.contains("\u2713")) {
+                uiPrefs().edit().putString("last_upload",
+                    java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(java.util.Date())
+                ).apply()
+                updateGithubStatus()
+            }
         }
     }
 
@@ -1086,20 +1098,43 @@ class DriverStateActivity : AppCompatActivity() {
         val sorted = places.sortedBy { it.entryEpochSec }
         val fmt = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
 
-        addHeader(bordersList, "\uD83D\uDEE3 МАРШРУТ ЗА КАРТКОЮ")
+        // dsUiFix68: у заголовку одразу період маршруту (з ... по ...)
+        val perFmt = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US)
+        val period = if (sorted.isEmpty()) ""
+        else " (з ${perFmt.format(java.util.Date(sorted.first().entryEpochSec * 1000))} по ${perFmt.format(java.util.Date(sorted.last().entryEpochSec * 1000))})"
+        addHeader(bordersList, "\uD83D\uDEE3 МАРШРУТ ЗА КАРТКОЮ$period")
         val countries = sorted.map { it.nation }.filter { it.isNotEmpty() }.distinct()
+        // dsUiFix62: візити рахуємо ДО чіпів — у чіпах видно кількість візитів по країні
+        val allVisits = ArrayList<MutableList<com.mistral.tacho.tacho.CardParser.PlaceRecord>>()
+        for (rec in sorted) {
+            val last = allVisits.lastOrNull()
+            if (last != null && last.last().odometerKm == rec.odometerKm &&
+                last.last().nation == rec.nation
+            ) {
+                last.add(rec)
+            } else {
+                allVisits.add(mutableListOf(rec))
+            }
+        }
+        val visits = if (bordersCountry == null) allVisits
+        else allVisits.filter { it.first().nation == bordersCountry }
         val chipRow = LinearLayout(this)
         chipRow.orientation = LinearLayout.HORIZONTAL
         chipRow.setPadding(0, dp(2), 0, dp(2))
         for (c in countries) {
             val ua = nationUa[c]
+            val nVisits = allVisits.count { it.first().nation == c }
+            val active = bordersCountry == c
             val chip = TextView(this)
-            chip.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: c}"
+            // dsUiFix62: кількість візитів у чіпі
+            chip.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: c} $nVisits"
             chip.setTextColor(colorOf(R.color.ds_text))
             chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
             val bg = android.graphics.drawable.GradientDrawable()
             bg.setColor(colorOf(R.color.ds_card_inner))
             bg.cornerRadius = dp(12).toFloat()
+            // dsUiFix61: активна країна виділяється рамкою
+            if (active) bg.setStroke(dp(1), colorOf(R.color.ds_accent))
             chip.background = bg
             chip.setPadding(dp(8), dp(3), dp(8), dp(3))
             val lp = LinearLayout.LayoutParams(
@@ -1108,29 +1143,35 @@ class DriverStateActivity : AppCompatActivity() {
             )
             lp.setMargins(0, 0, dp(6), dp(2))
             chip.layoutParams = lp
+            // dsUiFix61: клік по чіпі = фільтр; повторний клік знімає
+            chip.setOnClickListener {
+                bordersCountry = if (bordersCountry == c) null else c
+                renderBorders()
+            }
             chipRow.addView(chip)
         }
         val chipScroll = android.widget.HorizontalScrollView(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.addView(chipRow)
         bordersList.addView(chipScroll)
-        addRow(bordersList, "Країн: ${countries.size} • Записів: ${sorted.size}",
-            R.color.ds_text_dim, false, 12f)
-
-        // Записи з однаковим одометром = одне місце (закрив зміну ввечері + відкрив вранці).
-        val visits = ArrayList<MutableList<com.mistral.tacho.tacho.CardParser.PlaceRecord>>()
-        for (rec in sorted) {
-            val last = visits.lastOrNull()
-            if (last != null && last.last().odometerKm == rec.odometerKm &&
-                last.last().nation == rec.nation
-            ) {
-                last.add(rec)
-            } else {
-                visits.add(mutableListOf(rec))
-            }
+        // dsUiFix63: розширена статистика + підказка про фільтр
+        if (bordersCountry == null) {
+            addRow(bordersList,
+                "Країн: ${countries.size} • Записів: ${sorted.size} • Візитів: ${allVisits.size} — натисни країну, щоб фільтрувати",
+                R.color.ds_text_dim, false, 12f)
+        } else {
+            val uaF = nationUa[bordersCountry]
+            addRow(bordersList,
+                "Фільтр: ${flagOf(uaF?.second ?: "")} ${uaF?.first ?: bordersCountry} — ${visits.size} з ${allVisits.size} візитів (клік по країні знімає фільтр)",
+                R.color.ds_accent, false, 12f)
         }
 
-        addHeader(bordersList, "ХРОНОЛОГІЯ (свіжіші зверху)")
+        // dsUiFix61/62: візити (однаковий одометр = одне місце) рахуються вище — до чіпів країн,
+        // щоб фільтр по країні застосовувався і до чіпів, і до хронології.
+
+        // dsUiFix64: у заголовку видно скільки візитів показано (при фільтрі — менше)
+        addHeader(bordersList, if (bordersCountry == null) "ХРОНОЛОГІЯ (свіжіші зверху)"
+        else "ХРОНОЛОГІЯ — ${visits.size} з ${allVisits.size} візитів (свіжіші зверху)")
         // Прямий прохід: prevVisit — попередній у часі запис (інакше одометр виходить від'ємним).
         val chronology = ArrayList<View>(visits.size)
         for (i in visits.indices) {
@@ -1219,6 +1260,14 @@ class DriverStateActivity : AppCompatActivity() {
             return
         }
         val df = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US)
+        // dsUiFix65: підсумок по ТЗ — скільки засобів, скільки поїздок у курсі, сумарний пробіг
+        val inProg = vehicles.count { it.inProgress }
+        val totalKm = vehicles.filter { !it.inProgress && it.odoEndKm >= it.odoBeginKm }
+            .sumOf { (it.odoEndKm - it.odoBeginKm).toLong() }
+        addRow(bordersList,
+            "Засобів: ${vehicles.size} • у курсі: $inProg" +
+                (if (totalKm > 0) " • сумарний пробіг: ${String.format("%,d", totalKm).replace(',', ' ')} км" else ""),
+            R.color.ds_text_dim, false, 12f)
         for (v in vehicles.asReversed()) {
             val ua = nationUa[v.nation]
             val card = LinearLayout(this)
@@ -1537,6 +1586,8 @@ class DriverStateActivity : AppCompatActivity() {
         val links = nines.map { Pair(it.key, Triple("\uD83D\uDECF ${weeklyDate(it.key)} · дев'ятка ${Regulation.hm(it.minutes)}", R.color.ds_amber, it.key)) } +
             tens.map { Pair(it.endDayKey, Triple("\u23F1 ${weeklyDate(it.endDayKey)} · десятка їзда ${Regulation.hm(it.drivingMinutes)}", R.color.ds_orange, it.endDayKey)) }
         if (links.isNotEmpty()) {
+            // dsUiFix69: ясний заголовок над днями-посиланнями
+            addHeader(weeklyList, "ДНІ-ПОСИЛАННЯ — натисни, щоб відкрити день")
             val linksCard = borderedCard()
             links.forEachIndexed { idx, (_, meta) ->
                 val (text, colRes, dayKey) = meta
@@ -1984,6 +2035,14 @@ class DriverStateActivity : AppCompatActivity() {
         updateFilterChips()
         dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear" +
             if (monthInfos.isEmpty()) " — немає даних" else ""
+        // dsUiFix67: клік по назві місяця = стрибок у найсвіжіший місяць з даними
+        dsMonthTitle.setOnClickListener {
+            val last = infos.last().key
+            analysisYear = last / 10000
+            analysisMonth0 = (last / 100) % 100 - 1
+            selectedDayKey = last
+            renderAnalysis()
+        }
         analysisCalendar.visibility = android.view.View.VISIBLE
         analysisCalendar.setData(
             analysisYear, analysisMonth0, colors, markers,
@@ -2539,6 +2598,7 @@ class DriverStateActivity : AppCompatActivity() {
         val events = info.events
         if (conds.isEmpty() && faults.isEmpty() && events.isEmpty()) return
         val total = conds.size + faults.size + events.size
+        val fmt = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
         val header = TextView(this)
         header.text = (if (controlEventsExpanded) "▼" else "▸") +
             " \uD83D\uDEA8 ПОДІЇ КОНТРОЛЮ ($total) — EF 0522/0502/0503"
@@ -2551,8 +2611,21 @@ class DriverStateActivity : AppCompatActivity() {
             renderAnalysis()
         }
         analysisList.addView(header)
-        if (!controlEventsExpanded) return
-        val fmt = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
+        if (!controlEventsExpanded) {
+            // dsUiFix66: у згорнутому стані видно останню подію — не треба розгортати, щоб згадати
+            val lastFault = faults.lastOrNull()
+            val lastEv = events.lastOrNull()
+            val preview = when {
+                lastFault != null -> "остання несправність: ${faultName(lastFault.type)} — ${fmt.format(lastFault.beginEpochSec * 1000)}"
+                lastEv != null -> "остання подія: ${eventName(lastEv.type)} — ${fmt.format(lastEv.beginEpochSec * 1000)}"
+                conds.isNotEmpty() -> "умови (пором/out of scope): ${conds.size}"
+                else -> null
+            }
+            if (preview != null) {
+                addRow(analysisList, "· $preview", R.color.ds_text_dim, false, 11f)
+            }
+            return
+        }
         if (conds.isNotEmpty()) {
             var openT: Long? = null
             var openFerry = false
