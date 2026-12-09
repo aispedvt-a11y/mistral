@@ -142,6 +142,8 @@ class DriverStateActivity : AppCompatActivity() {
     private var analysisMonth0: Int = 0
     private var selectedDayKey: Int = 0
     private var filterMode: Int = 0
+    // dsUiFix51: лічильники днів для підписів фільтрів (усі / ✖ / ⚠ / ✓)
+    private var filterCounts: IntArray = IntArray(4)
     private var controlEventsExpanded: Boolean = false
     private var weekSummaryExpanded: Boolean = false
     private var connectState: Int = 0
@@ -325,6 +327,8 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayZoomLabel = findViewById(R.id.dsDayZoomLabel)
         dsDayZoomOut.setOnClickListener { setDayZoom(dayZoom - 1) }
         dsDayZoomIn.setOnClickListener { setDayZoom(dayZoom + 1) }
+        // dsUiFix58: початковий стан — мінус тьмяний на 1×
+        dsDayZoomOut.alpha = 0.35f
         dsDayStrip = findViewById(R.id.dsDayStrip)
         dsDayLegendRow = findViewById(R.id.dsDayLegendRow)
         dsDayStatsRow = findViewById(R.id.dsDayStatsRow)
@@ -1912,10 +1916,18 @@ class DriverStateActivity : AppCompatActivity() {
         if (bordersScroll.visibility == android.view.View.VISIBLE) renderBorders()
     }
 
+    // dsUiFix52: фільтри показують скільки днів у кожній категорії
     private fun updateFilterChips() {
         val ids = listOf(R.id.dsFilterAll, R.id.dsFilterViol, R.id.dsFilterWarn, R.id.dsFilterOk)
+        val labels = listOf("Усі", "✖", "⚠", "✓")
         for ((i, id) in ids.withIndex()) {
-            findViewById<Button>(id).alpha = if (filterMode == i) 1f else 0.45f
+            val b = findViewById<Button>(id)
+            b.alpha = if (filterMode == i) 1f else 0.45f
+            // dsUiFix53: активний фільтр — жирний, з кількістю днів
+            b.typeface = if (filterMode == i) android.graphics.Typeface.DEFAULT_BOLD
+            else android.graphics.Typeface.DEFAULT
+            val n = filterCounts[i]
+            b.text = if (n > 0) "${labels[i]} $n" else labels[i]
         }
     }
 
@@ -1959,6 +1971,17 @@ class DriverStateActivity : AppCompatActivity() {
             selectedDayKey = infos.firstOrNull { it.key / 100 == monthPrefix / 100 }?.key ?: 0
         }
         val monthInfos = infos.filter { it.key / 100 == monthPrefix / 100 }
+        // dsUiFix52: лічильники для підписів фільтрів — поточний місяць
+        var fcViol = 0
+        var fcWarn = 0
+        for (mi in monthInfos) {
+            when (if (mi.severity == 3) 0 else mi.severity) {
+                2 -> fcViol++
+                1 -> fcWarn++
+            }
+        }
+        filterCounts = intArrayOf(monthInfos.size, fcViol, fcWarn, monthInfos.size - fcViol - fcWarn)
+        updateFilterChips()
         dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear" +
             if (monthInfos.isEmpty()) " — немає даних" else ""
         analysisCalendar.visibility = android.view.View.VISIBLE
@@ -1989,38 +2012,46 @@ class DriverStateActivity : AppCompatActivity() {
     private fun renderMonthSummary(monthInfos: List<DayAnalysis>) {
         dsMonthSummary.removeAllViews()
         if (monthInfos.isEmpty()) return
+        // dsUiFix51: червоні та жовті дні — окремими групами з власними лічильниками,
+        // а не одним змішаним рядком; якщо є й ті й ті — показуємо ОБИДВА.
         val viol = monthInfos.filter { it.severity == 2 }
         val warn = monthInfos.filter { it.severity == 1 }
-        val tv = TextView(this)
-        tv.text = when {
-            viol.isNotEmpty() -> "✖ Порушень: ${viol.size} • "
-            warn.isNotEmpty() -> "⚠ Зауважень: ${warn.size} • "
-            else -> "✓ Порушень у місяці немає"
+        val clean = monthInfos.count { it.severity == 0 || it.severity == 3 }
+        fun headLabel(text: String, colorRes: Int) {
+            val tv = TextView(this)
+            tv.text = text
+            tv.setTextColor(colorOf(colorRes))
+            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            dsMonthSummary.addView(tv)
         }
-        tv.setTextColor(
-            colorOf(
-                when {
-                    viol.isNotEmpty() -> R.color.ds_red
-                    warn.isNotEmpty() -> R.color.ds_amber
-                    else -> R.color.ds_green
-                }
-            )
-        )
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        dsMonthSummary.addView(tv)
-        for (d in viol + warn) {
+        fun chipFor(d: DayAnalysis, prefix: String) {
             val chip = TextView(this)
-            chip.text = weeklyDate(d.key)
+            chip.text = "$prefix${weeklyDate(d.key)}"
             chip.setTextColor(colorOf(if (d.severity == 2) R.color.ds_red else R.color.ds_amber))
             chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
             chip.typeface = android.graphics.Typeface.DEFAULT_BOLD
             chip.setPadding(dp(6), dp(2), dp(6), dp(2))
+            chip.contentDescription = weeklyDate(d.key)
             chip.setOnClickListener {
                 selectedDayKey = d.key
                 renderAnalysis()
             }
             dsMonthSummary.addView(chip)
+        }
+        if (viol.isNotEmpty()) {
+            headLabel("✖ Порушень: ${viol.size}", R.color.ds_red)
+            for (d in viol) chipFor(d, "✖ ")
+        }
+        if (warn.isNotEmpty()) {
+            headLabel("⚠ Зауважень: ${warn.size}", R.color.ds_amber)
+            for (d in warn) chipFor(d, "⚠ ")
+        }
+        if (viol.isEmpty() && warn.isEmpty()) {
+            headLabel("✓ Порушень у місяці немає", R.color.ds_green)
+        } else if (clean > 0) {
+            // dsUiFix56: зелений хвіст — скільки чистих днів у місяці
+            headLabel("✓ Чистих днів: $clean", R.color.ds_green)
         }
         applyUiScale(dsMonthSummary)
     }
@@ -2036,8 +2067,10 @@ class DriverStateActivity : AppCompatActivity() {
         val d = info.day
         val effSev = if (info.severity == 3) 0 else info.severity
         if (filterMode != 0 && effSev != filterMode - 1) {
-            dsDayTitle.text = "День схований фільтром — натисни «Усі»"
+            dsDayTitle.text = "День схований фільтром — натисни тут, щоб показати усі"
             dsDayTitle.setTextColor(colorOf(R.color.ds_text_dim))
+            // dsUiFix57: сам заголовок скидає фільтр — не треба шукати кнопку «Усі»
+            dsDayTitle.setOnClickListener { setAnalysisFilter(0) }
             dsDayStrip.timeline = null
             dsDaySubTitle.text = ""
             dsDayLegendRow.removeAllViews()
@@ -2049,6 +2082,8 @@ class DriverStateActivity : AppCompatActivity() {
             lastMarksRaw = emptyList()
             return
         }
+        // dsUiFix57: у видимій гілці клік-скидання фільтру більше не потрібен
+        dsDayTitle.setOnClickListener(null)
         dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
             2 -> "✖ порушення"
             1 -> "⚠ зауваження"
@@ -2104,7 +2139,11 @@ class DriverStateActivity : AppCompatActivity() {
     /** Масштаб графа доби: 1..3, впливає на ширину смуг і висоту рядків. */
     private fun setDayZoom(z: Int) {
         dayZoom = z.coerceIn(1, 3)
-        dsDayZoomLabel.text = "${dayZoom}×"
+        // dsUiFix60: підпис пояснює що зум збільшує рядки графа доби
+        dsDayZoomLabel.text = "${dayZoom}× ряд."
+        // dsUiFix58: на межах 1×/3× кнопка тьмяніє — видно що далі нікуди
+        dsDayZoomOut.alpha = if (dayZoom == 1) 0.35f else 1f
+        dsDayZoomIn.alpha = if (dayZoom == 3) 0.35f else 1f
         renderDayGraphRows()
     }
 
@@ -2406,13 +2445,19 @@ class DriverStateActivity : AppCompatActivity() {
         analysisList.removeAllViews()
         val viol = infos.count { it.severity == 2 }
         val warn = infos.count { it.severity == 1 }
+        // dsUiFix54: короткий і завжди повний висновок — обидва лічильники одразу,
+        // без «з захованого» дублювання у варіанті when
+        val head = StringBuilder().apply {
+            if (viol > 0) append("✖ Порушень: $viol")
+            if (warn > 0) {
+                if (isNotEmpty()) append(" • ")
+                append("⚠ Зауважень: $warn")
+            }
+            if (isEmpty()) append("✓ Усі дні відповідають нормативам")
+        }.toString()
         addRow(
             analysisList,
-            when {
-                viol > 0 -> "✖ Днів з порушеннями: $viol • з зауваженнями: $warn"
-                warn > 0 -> "⚠ Порушень немає • зауважень: $warn"
-                else -> "✓ Усі дні відповідають нормативам"
-            },
+            head,
             when {
                 viol > 0 -> R.color.ds_red
                 warn > 0 -> R.color.ds_amber
@@ -2436,7 +2481,8 @@ class DriverStateActivity : AppCompatActivity() {
         if (badWeeks.isEmpty()) {
             addRow(
                 analysisList,
-                "✓ Тижневі ліміти дотримані (їзда ≤ 56:00, робота ≤ 60:00, десятків ≤ 2)",
+                // dsUiFix55: коротший рядок без переліку лімітів (він у розкривашці нижче)
+                "✓ Тижневі ліміти дотримані",
                 R.color.ds_green, false, 13f
             )
         } else {
@@ -2453,8 +2499,10 @@ class DriverStateActivity : AppCompatActivity() {
             }
         }
         val weeksHead = TextView(this)
+        // dsUiFix56: у заголовку одразу видно скільки тижнів з перевищенням
         weeksHead.text = (if (weekSummaryExpanded) "▼" else "▸") +
-            " Усі тижні (${weekKeys.size}): їзда / робота / десятки"
+            " Усі тижні (${weekKeys.size}): їзда / робота / десятки" +
+            (if (badWeeks.isNotEmpty()) " • ✖ ${badWeeks.size}" else "")
         weeksHead.setTextColor(colorOf(R.color.ds_text_dim))
         weeksHead.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
         weeksHead.setPadding(0, dp(8), 0, dp(2))
@@ -2476,7 +2524,8 @@ class DriverStateActivity : AppCompatActivity() {
         renderControlEvents()
         addRow(
             analysisList,
-            "Нормативи: ст. 6–8, 12 ЄС 561/2006, Директива 2002/15/EC. Оцінка приблизна — звіряй з видруком.",
+            // dsUiFix59: стиснутий рядок нормативів
+            "Нормативи: ЄС 561/2006 ст. 6–8, 2002/15/EC. Оцінка приблизна — звіряй з роздруком.",
             R.color.ds_text_dim, false, 11f
         )
         applyUiScale(analysisList)
