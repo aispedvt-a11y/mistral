@@ -928,6 +928,9 @@ class DriverStateActivity : AppCompatActivity() {
         val mode = uiPrefs().getInt("theme", 0)
         listOf(R.id.dsThemeSystem to 0, R.id.dsThemeDark to 1, R.id.dsThemeLight to 2).forEach { (id, m) ->
             findViewById<Button>(id).setTextColor(getColor(if (m == mode) R.color.ds_accent else R.color.ds_text))
+            // dsUiFix109: активна тема ще й жирним
+            findViewById<Button>(id).setTypeface(
+                if (m == mode) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT)
         }
         findViewById<TextView>(R.id.dsScaleValue).text = Math.round(uiScale() * 100).toString() + "%"
     }
@@ -1167,8 +1170,10 @@ class DriverStateActivity : AppCompatActivity() {
         // щоб фільтр по країні застосовувався і до чіпів, і до хронології.
 
         // dsUiFix64: у заголовку видно скільки візитів показано (при фільтрі — менше)
-        addHeader(bordersList, if (bordersCountry == null) "ХРОНОЛОГІЯ (свіжіші зверху)"
-        else "ХРОНОЛОГІЯ — ${visits.size} з ${allVisits.size} візитів (свіжіші зверху)")
+        // dsUiFix108: скільки країн у хронології
+        val chronNations = visits.map { it.first().nation }.distinct().size
+        addHeader(bordersList, if (bordersCountry == null) "ХРОНОЛОГІЯ (свіжіші зверху) • країн: $chronNations"
+        else "ХРОНОЛОГІЯ — ${visits.size} з ${allVisits.size} візитів • країн: $chronNations (свіжіші зверху)")
         // Прямий прохід: prevVisit — попередній у часі запис (інакше одометр виходить від'ємним).
         val chronology = ArrayList<View>(visits.size)
         for (i in visits.indices) {
@@ -1257,12 +1262,15 @@ class DriverStateActivity : AppCompatActivity() {
             return
         }
         val df = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US)
+        // dsUiFix106: останнє використання — з точністю до хвилини
+        val tf = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
         // dsUiFix65: підсумок по ТЗ — скільки засобів, скільки поїздок у курсі, сумарний пробіг
         val inProg = vehicles.count { it.inProgress }
         val totalKm = vehicles.filter { !it.inProgress && it.odoEndKm >= it.odoBeginKm }
             .sumOf { (it.odoEndKm - it.odoBeginKm).toLong() }
         addRow(bordersList,
-            "Засобів: ${vehicles.size} • у курсі: $inProg" +
+            // dsUiFix104: скільки країн у списку ТЗ
+            "Засобів: ${vehicles.size} • у курсі: $inProg • країн: ${vehicles.map { it.nation }.distinct().size}" +
                 (if (totalKm > 0) " • сумарний пробіг: ${String.format("%,d", totalKm).replace(',', ' ')} км" else ""),
             R.color.ds_text_dim, false, 12f)
         for (v in vehicles.asReversed()) {
@@ -1273,12 +1281,13 @@ class DriverStateActivity : AppCompatActivity() {
             val bg = android.graphics.drawable.GradientDrawable()
             bg.setColor(colorOf(R.color.ds_card))
             bg.cornerRadius = dp(10).toFloat()
-        bg.setStroke(dp(1), colorOf(R.color.ds_track))
             card.background = bg
             card.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(4), 0, dp(4)) }
+            // dsUiFix105: синя рамка = поїздка триває
+            bg.setStroke(dp(1), colorOf(if (v.inProgress) R.color.ds_blue else R.color.ds_track))
 
             val title = TextView(this)
             title.text = "${flagOf(ua?.second ?: "")} ${v.plate.ifEmpty { "?" }}" +
@@ -1294,7 +1303,7 @@ class DriverStateActivity : AppCompatActivity() {
             else ""
             val sub = TextView(this)
             sub.text = "${df.format(java.util.Date(v.firstUseEpochSec * 1000))} — " +
-                "${df.format(java.util.Date(v.lastUseEpochSec * 1000))}$odo"
+                "${tf.format(java.util.Date(v.lastUseEpochSec * 1000))}$odo"
             sub.setTextColor(colorOf(R.color.ds_text_dim))
             sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
             sub.fontFeatureSettings = "tnum"
@@ -1352,7 +1361,9 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         val title = TextView(this)
+        // dsUiFix107: одометр місця в заголовку
         title.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: (rec.nation.ifEmpty { "?" })}" +
+            (if (rec.odometerKm > 0) " • ${rec.odometerKm} км" else "") +
             (if (border) "  \uD83D\uDEC2 перетин кордону" else "")
         title.setTextColor(colorOf(col))
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -1609,7 +1620,8 @@ class DriverStateActivity : AppCompatActivity() {
             }
             weeklyList.addView(linksCard)
         }
-        addRow(weeklyList, "Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
+        // dsUiFix110: маркер довідки
+        addRow(weeklyList, "ⓘ Оцінка автоматична за таймлайном картки — звіряй з видруком тахографа.",
             R.color.ds_text_dim, false, 11f)
         applyUiScale(weeklyList)
     }
@@ -3963,7 +3975,10 @@ class DriverStateActivity : AppCompatActivity() {
     private fun buildDaysList(info: CardParser.CardInfo): String {
         val dailies = info.dailyActivities
         if (dailies.isEmpty()) return "Записів активності не знайдено"
-        val sb = StringBuilder("ОСТАННІ ДНІ (З КАРТКИ)\n")
+        // dsUiFix103: легенда ⚠ прямо в заголовку списку
+        val sb = StringBuilder("ОСТАННІ ДНІ (З КАРТКИ) • ⚠ = понад 9:00\n")
+        // dsUiFix102: ключ сьогоднішнього дня для позначки ◀
+        val todayKey = todayKey()
         dailies.sortedByDescending { it.year * 10000 + it.month * 100 + it.day }
             .take(7)
             .forEach { d ->
@@ -3973,7 +3988,10 @@ class DriverStateActivity : AppCompatActivity() {
                         d.day, d.month, d.year,
                         d.drivingMinutes / 60, d.drivingMinutes % 60,
                         d.restMinutes / 60, d.restMinutes % 60,
-                        if (d.distanceKm > 0) ", пробіг ${d.distanceKm} км" else ""
+                        // dsUiFix101: ⚠ на днях із водінням понад 9:00 (десятка); dsUiFix102: ◀ сьогодні
+                        (if (d.distanceKm > 0) ", пробіг ${d.distanceKm} км" else "") +
+                            (if (d.drivingMinutes > 540) " ⚠" else "") +
+                            (if (d.year * 10000 + d.month * 100 + d.day == todayKey) " ◀ сьогодні" else "")
                     )
                 )
             }
