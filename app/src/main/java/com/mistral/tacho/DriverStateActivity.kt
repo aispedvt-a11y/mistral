@@ -2208,10 +2208,12 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayStatsRow.addView(totalsCell(Regulation.hm(d.workMinutes), "Робота", R.color.ds_orange))
         dsDayStatsRow.addView(statsDivider())
         dsDayStatsRow.addView(totalsCell(Regulation.hm(d.restMinutes), "Відпочинок", R.color.ds_blue))
-        // dsUiFix99: пробіг дня окремою клітинкою
-        if (d.distanceKm > 0) {
+        // dsUiFix99: пробіг дня окремою клітинкою (distanceKm — у DailyActivity, шукаємо за ключом дня)
+        val km = CardStore.info?.dailyActivities
+            ?.firstOrNull { it.year * 10000 + it.month * 100 + it.day == d.key }?.distanceKm ?: 0
+        if (km > 0) {
             dsDayStatsRow.addView(statsDivider())
-            dsDayStatsRow.addView(totalsCell("${d.distanceKm} км", "Пробіг", R.color.ds_text))
+            dsDayStatsRow.addView(totalsCell("$km км", "Пробіг", R.color.ds_text))
         }
 
         dsDayIssues.removeAllViews()
