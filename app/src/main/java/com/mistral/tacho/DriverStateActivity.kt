@@ -2256,7 +2256,11 @@ class DriverStateActivity : AppCompatActivity() {
     /** Граф доби у стилі макета: рядок = час → іконка → смуга (частка доби) → тривалість. */
     private fun renderDayGraphRows() {
         dsDayEvents.removeAllViews()
-        if (lastSegs.isEmpty()) return
+        if (lastSegs.isEmpty()) {
+            // dsUiFix112: порожній стан замість мовчазного виходу
+            addRow(dsDayEvents, "Сегментів активності немає", R.color.ds_text_dim, false, 11f)
+            return
+        }
         val d = resources.displayMetrics.density
         val sp = resources.displayMetrics.scaledDensity
         for (seg in lastSegs) {
@@ -2307,7 +2311,8 @@ class DriverStateActivity : AppCompatActivity() {
 
             val dur = TextView(this)
             dur.text = Regulation.hm(durMin)
-            dur.setTextColor(colorOf(R.color.ds_text))
+            // dsUiFix111: тривалість червоним, коли сегмент із порушенням
+            dur.setTextColor(colorOf(if (marked) R.color.ds_red else R.color.ds_text))
             dur.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
             dur.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
             dur.fontFeatureSettings = "tnum"
@@ -2714,6 +2719,8 @@ class DriverStateActivity : AppCompatActivity() {
             }
             if (openT != null) emit(openT, openT, openFerry, true)
         }
+        // dsUiFix113: заголовок секції несправностей
+        if (faults.isNotEmpty()) addRow(analysisList, "НЕСПРАВНОСТІ (${faults.size})", R.color.ds_amber, true, 12f)
         for (f in faults.asReversed()) {
             val plate = if (f.plate.isNotEmpty()) {
                 " • ${flagOf(nationUa[f.nation]?.second ?: "")} ${f.plate}"
@@ -2724,6 +2731,8 @@ class DriverStateActivity : AppCompatActivity() {
                 R.color.ds_amber, false, 13f
             )
         }
+        // dsUiFix114: заголовок секції подій
+        if (events.isNotEmpty()) addRow(analysisList, "ПОДІЇ (${events.size})", R.color.ds_red, true, 12f)
         for (e in events.asReversed()) {
             val plate = if (e.plate.isNotEmpty()) {
                 " • ${flagOf(nationUa[e.nation]?.second ?: "")} ${e.plate}"
@@ -2734,9 +2743,10 @@ class DriverStateActivity : AppCompatActivity() {
                 R.color.ds_red, false, 13f
             )
         }
+        // dsUiFix115: маркер довідки у футері подій контролю
         addRow(
             analysisList,
-            "Перше, що перевіряє інспекція: їзда без картки, швидкість, несправності та OUT OF SCOPE.",
+            "ⓘ Перше, що перевіряє інспекція: їзда без картки, швидкість, несправності та OUT OF SCOPE.",
             R.color.ds_text_dim, false, 11f
         )
     }
@@ -3714,7 +3724,8 @@ class DriverStateActivity : AppCompatActivity() {
 
         when {
             speed == null -> {
-                opt.append("СТАН: НЕВИДОМИЙ — тахограф не відповів на запит швидкості (F902).\n\n")
+                // dsUiFix116: позначка очікування в невідомому стані
+                opt.append("⏳ СТАН: НЕВИДОМИЙ — тахограф не відповів на запит швидкості (F902).\n\n")
                 opt.append("• Натисніть «Оновити»: перший запит після підключення іноді втрачається.\n")
                 opt.append("• Умови: Bluetooth увімкнено, тахограф у зоні досяжності.")
             }
@@ -3777,7 +3788,9 @@ class DriverStateActivity : AppCompatActivity() {
                 }
             }
             else -> {
-                opt.append("СТАН: СТОЇТЕ (пауза)\n\n")
+                // dsUiFix117: скільки триває пауза — прямо в заголовку
+                opt.append("СТАН: СТОЇТЕ" +
+                    (stats?.restElapsedMin?.let { " (пауза ${hm(it)})" } ?: " (пауза)") + "\n\n")
                 val rest = stats?.restElapsedMin
                 if (rest != null && dataCurrent) {
                     opt.append("• Пауза триває: ${hm(rest)}\n")
@@ -3917,8 +3930,12 @@ class DriverStateActivity : AppCompatActivity() {
         val t = StringBuilder()
         t.append("1. ПОТОЧНИЙ СТАН (LIVE-канал)\n")
         t.append(mark(speed != null, " підключення + швидкість F902"))
-        if (speed != null) t.append(" (оновлено ${lastRefreshTime ?: "—"})\n") else t.append("\n")
+        // dsUiFix118: значення швидкості прямо в статусі задачі
+        if (speed != null) t.append(String.format(" (%.0f км/год, оновлено %s)\n", speed, lastRefreshTime ?: "—"))
+        else t.append("\n")
         t.append(mark(live?.continuousMinutes != null, " безперервне водіння F923"))
+        // dsUiFix119: лічильник безперервного водіння поруч із прапорцем
+        live?.continuousMinutes?.let { t.append(" — ${hm(it)}") }
         t.append("\n")
         t.append(if (live?.dailyMinutes != null) "✓ F99A/F99B/F925 — цей DTCO віддає денні/тижневі суми\n"
                   else "✗ F903/F925/F99A/F99B — частина DID не віддає (перевірено)\n")
@@ -4029,13 +4046,14 @@ class DriverStateActivity : AppCompatActivity() {
     /** Чи триває зараз добовий відпочинок і скільки лишилось до 9/11 год. */
     private fun restNowDescription(stats: CardAnalytics.Stats): String {
         val moving = (lastSpeedKmh ?: 0.0) > 0.5
-        if (moving) return "У русі — добовий відпочинок не почато"
+        // dsUiFix120: явні маркери стану відпочинку
+        if (moving) return "🚛 У русі — добовий відпочинок не почато"
 
         val elapsed = stats.restElapsedMin
         if (elapsed != null) {
             val to9 = REDUCED_REST_MIN - elapsed
             val to11 = FULL_REST_MIN - elapsed
-            val sb = StringBuilder("Відпочинок триває " + hm(elapsed))
+            val sb = StringBuilder("⏳ Відпочинок триває " + hm(elapsed))
             // dsUiFix88: ✓ на виконаних віхах у блоці «відпочинок триває»
             if (to11 > 0) sb.append("\n• до повного 11:00 — " + hm(to11))
             else sb.append("\n• ✓ повний 11 год — виконано")
