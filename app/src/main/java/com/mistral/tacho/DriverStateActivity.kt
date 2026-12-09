@@ -2173,6 +2173,8 @@ class DriverStateActivity : AppCompatActivity() {
         legendChip(dsDayLegendRow, R.color.ds_legend_avail, "готовність")
         legendChip(dsDayLegendRow, R.color.ds_legend_rest, "відпочинок")
         legendChip(dsDayLegendRow, R.color.ds_legend_mix, "маневри")
+        // dsUiFix83: легенда червоної рамки дня з порушеннями
+        legendChip(dsDayLegendRow, R.color.ds_red, "рамка = порушення")
 
         dsDayStatsRow.removeAllViews()
         dsDayStatsRow.setBackgroundResource(R.drawable.bg_inner)
@@ -3677,36 +3679,55 @@ class DriverStateActivity : AppCompatActivity() {
                 val cont = live?.continuousMinutes
                 if (cont != null) {
                     val left = CONTINUOUS_LIMIT_MIN - cont
-                    opt.append("• До обов'язкової перерви 45 хв: ")
-                    opt.append(if (left <= 0) "ЛІМІТ 4:30 ВИЧЕРПАНО — зупинка" else "лишилось ${hm(left)}")
+                    // dsUiFix82: узгоджені позначки ✓/✖ на рядках відліку
+                    opt.append(if (left > 0) "✓ До обов'язкової перерви 45 хв: лишилось ${hm(left)}"
+                               else "✖ ЛІМІТ 4:30 ВИЧЕРПАНО — зупинка на 45 хв")
                     opt.append("  (безперервне водіння ${hm(cont)})\n")
                     opt.append("  Перерва: 45 хв поспіль, або 15 + 30 хв.\n")
                 } else {
                     opt.append("• До перерви 45 хв: НЕВИДОМО — F923 не відповів. Натисніть «Оновити».\n")
                 }
+                // dsUiFix87: наступна віха у русі — що закриється найближче
+                if (dataCurrent && latest != null && stats != null) {
+                    val l45 = live?.continuousMinutes?.let { CONTINUOUS_LIMIT_MIN - it } ?: Int.MAX_VALUE
+                    val d1 = DAILY_LIMIT_MIN - latest.drivingMinutes
+                    val w1 = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
+                    val t1 = TWO_WEEK_LIMIT_MIN - stats.twoWeekMin
+                    val nm = listOf(l45, d1, w1, t1).filter { it > 0 }.minOrNull()
+                    if (nm != null && nm != Int.MAX_VALUE) {
+                        val nname = when (nm) {
+                            l45 -> "обов'язкова перерва 45 хв"
+                            d1 -> "денне водіння 9:00"
+                            w1 -> "тиждень 56:00"
+                            else -> "два тижні 90:00"
+                        }
+                        opt.append("  ⏱ Наступна віха: ").append(nname)
+                        opt.append(" — через ").append(hm(nm)).append("\n")
+                    }
+                }
                 if (dataCurrent && latest != null) {
                     val dayLeft = DAILY_LIMIT_MIN - latest.drivingMinutes
-                    opt.append("• Денне водіння 9:00: ")
-                    opt.append(if (dayLeft <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(dayLeft)}")
+                    opt.append(if (dayLeft > 0) "✓ Денне водіння 9:00: лишилось ${hm(dayLeft)}" else "✖ Денне водіння 9:00: ВИЧЕРПАНО")
                     opt.append("  (сьогодні водіння ${hm(latest.drivingMinutes)})\n")
                     if (stats != null) {
+                        // dsUiFix89: ✓/✖ на варіанті 10:00
                         if (stats.extendedDaysUsed < EXTENDED_DAYS_MAX) {
                             val ext = 600 - latest.drivingMinutes
-                            opt.append("  Варіант 10:00 (подовжений день): лишилось ${hm(ext)} — використано ")
+                            opt.append("  ✓ Варіант 10:00 (подовжений день): лишилось ${hm(ext)} — використано ")
                             opt.append("${stats.extendedDaysUsed}/2 цього тижня\n")
                         } else {
-                            opt.append("  Подовжені дні 10:00: використано 2/2 — недоступні.\n")
+                            opt.append("  ✖ Подовжені дні 10:00: використано 2/2 — недоступні.\n")
                         }
+                        // dsUiFix85: ✓/✖ на тижневих лімітах
                         val wl = WEEKLY_LIMIT_MIN - stats.weekDrivingMin
-                        opt.append("• Тиждень 56:00: ")
-                        opt.append(if (wl <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(wl)}")
-                        opt.append("\n• Два тижні 90:00: ")
+                        opt.append(if (wl > 0) "✓ Тиждень 56:00: лишилось ${hm(wl)}" else "✖ Тиждень 56:00: ВИЧЕРПАНО")
                         val tw = TWO_WEEK_LIMIT_MIN - stats.twoWeekMin
-                        opt.append(if (tw <= 0) "ВИЧЕРПАНО" else "лишилось ${hm(tw)}")
+                        opt.append(if (tw > 0) "\n✓ Два тижні 90:00: лишилось ${hm(tw)}" else "\n✖ Два тижні 90:00: ВИЧЕРПАНО")
                         opt.append("\n")
                     }
                 } else {
-                    opt.append("• Денний/тижневий ліміт: НЕВІДОМІ — дані картки станом на ")
+                    // dsUiFix90: головний рядок старих даних — з позначкою статусу
+                    opt.append("⏳ Денний/тижневий ліміт: НЕВІДОМІ — дані картки станом на ")
                     opt.append(latestDate).append(", не за сьогодні.\n")
                     opt.append("  Що потрібно: імпортувати свіжий .ddd або зчитати картку з тахографа.\n")
                 }
@@ -3730,8 +3751,29 @@ class DriverStateActivity : AppCompatActivity() {
                     if (stats != null && stats.reducedRestsUsed >= REDUCED_RESTS_MAX && r9 > 0) {
                         opt.append("  УВАГА: скорочені відпочинки вичерпано (3/3) — до 11:00.\n")
                     }
+                    // dsUiFix81: наступна віха на стоянці — що закриється найближче
+                    val m15 = 15 - rest
+                    val m45 = 45 - rest
+                    val nm = listOf(m15, m45, r9, r11).filter { it > 0 }.minOrNull()
+                    if (nm != null) {
+                        val nname = when (nm) {
+                            m15 -> "перерва 15 хв"
+                            m45 -> "перерва 45 хв"
+                            r9 -> "скорочений добовий 9:00"
+                            else -> "повний добовий 11:00"
+                        }
+                        opt.append("  ⏱ Наступна віха: ").append(nname)
+                        opt.append(" — через ").append(hm(nm)).append("\n")
+                    }
+                    // dsUiFix84: явне «можна їхати далі» після повної 45-хв паузи
+                    if (rest >= 45 && latest != null && latest.drivingMinutes < DAILY_LIMIT_MIN) {
+                        opt.append("  ✓ Можна їхати далі — денне водіння залишилось ")
+                        opt.append(hm(DAILY_LIMIT_MIN - latest.drivingMinutes)).append("\n")
+                    }
                 } else {
+                    // dsUiFix86: підказка про коротку паузу, коли тривалість невідома
                     opt.append("• Тривалість паузи: НЕВИДОМА.\n")
+                    opt.append("  Підказка: пауза 45 хв обнуляє рахунок 4:30; схема 15+30 теж зараховується.\n")
                     opt.append("  Причина: F925 цей тахограф не віддає, а дані картки станом на ")
                     opt.append(latestDate).append(", не за сьогодні.\n")
                     opt.append("  Що потрібно: свіже .ddd (імпорт або зчитування) — тоді паузу рахуємо по таймлайну.\n")
@@ -3934,10 +3976,11 @@ class DriverStateActivity : AppCompatActivity() {
             val to9 = REDUCED_REST_MIN - elapsed
             val to11 = FULL_REST_MIN - elapsed
             val sb = StringBuilder("Відпочинок триває " + hm(elapsed))
+            // dsUiFix88: ✓ на виконаних віхах у блоці «відпочинок триває»
             if (to11 > 0) sb.append("\n• до повного 11:00 — " + hm(to11))
-            else sb.append("\n• повний 11 год — ВИКОНАНО")
+            else sb.append("\n• ✓ повний 11 год — виконано")
             if (to9 > 0) sb.append("\n• до скороченого 9:00 — " + hm(to9))
-            else sb.append("\n• скорочений 9 год — ВИКОНАНО")
+            else sb.append("\n• ✓ скорочений 9 год — виконано")
             return sb.toString()
         }
 
