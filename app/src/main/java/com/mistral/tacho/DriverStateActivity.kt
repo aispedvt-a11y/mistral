@@ -1539,7 +1539,10 @@ class DriverStateActivity : AppCompatActivity() {
                 val c = java.util.Calendar.getInstance()
                 c.timeInMillis = dl * 60000L
                 val t = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(c.time)
-                addRow(c144, "Почати тижневий відпочинок не пізніше $t", R.color.ds_text_dim, false, 11f)
+                // dsUiFix97: дедлайн підсвічується, коли часу мало
+                addRow(c144, "Почати тижневий відпочинок не пізніше $t",
+                    if (l144 < 0) R.color.ds_red else if (l144 <= 480) R.color.ds_amber else R.color.ds_text_dim,
+                    l144 <= 480, 11f)
             }
         }
         weeklyList.addView(c144)
@@ -1548,6 +1551,10 @@ class DriverStateActivity : AppCompatActivity() {
         val cPips = borderedCard()
         addHeader(cPips, "Дев'ятки циклу (відпочинки 9:00–10:59)")
         cPips.addView(pipsRow(nines.size, 3, R.color.ds_amber, "${nines.size} з 3 використано"))
+        // dsUiFix94: як скидається лічильник дев'яток
+        if (nines.isNotEmpty()) {
+            addRow(cPips, "ⓘ Лічильник скидає тижневий відпочинок 45:00 (або схема 3+9).", R.color.ds_text_dim, false, 11f)
+        }
         if (nines.size >= 3) {
             addRow(cPips, "⚠ Ліміт 3/3 вичерпано — до тижневого лише повні 11:00 (або 3+9)", R.color.ds_red, true, 11f)
         }
@@ -2032,8 +2039,17 @@ class DriverStateActivity : AppCompatActivity() {
         }
         filterCounts = intArrayOf(monthInfos.size, fcViol, fcWarn, monthInfos.size - fcViol - fcWarn)
         updateFilterChips()
-        dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear" +
-            if (monthInfos.isEmpty()) " — немає даних" else ""
+        // dsUiFix96: поточний місяць ще не завершений
+        // dsUiFix98: в старому місяці видно що тап по заголовку веде до свіжого (dsUiFix67)
+        val viewMonth = analysisYear * 10000 + (analysisMonth0 + 1) * 100
+        val lastMonth = infos.last().key / 100
+        val mTail = when {
+            monthInfos.isEmpty() -> " — немає даних"
+            viewMonth == todayKey() / 100 -> " (триває)"
+            viewMonth != lastMonth -> " • ⇑ тап → свіжий"
+            else -> ""
+        }
+        dsMonthTitle.text = "${analysisMonthName(analysisMonth0)} $analysisYear" + mTail
         // dsUiFix67: клік по назві місяця = стрибок у найсвіжіший місяць з даними
         dsMonthTitle.setOnClickListener {
             val last = infos.last().key
@@ -2165,7 +2181,15 @@ class DriverStateActivity : AppCompatActivity() {
         )
         dsDayStrip.visibility = android.view.View.GONE
         val duty = longestDuty(d.timeline)
-        dsDaySubTitle.text = if (duty > 0) "Зшита зміна 24г: ${Regulation.hm(duty)}" else "Зшита зміна 24г: —"
+        // dsUiFix91: зшита зміна підсвічується при перевищенні (13:00 амбер, 15:00 червоне)
+        // dsUiFix95: поруч відразу видне водіння дня
+        dsDaySubTitle.text = (if (duty > 0) "Зшита зміна 24г: ${Regulation.hm(duty)}" else "Зшита зміна 24г: —") +
+            " • водіння ${Regulation.hm(d.drivingMinutes)}"
+        dsDaySubTitle.setTextColor(colorOf(when {
+            duty > 900 -> R.color.ds_red
+            duty > 780 -> R.color.ds_amber
+            else -> R.color.ds_text_dim
+        }))
 
         dsDayLegendRow.removeAllViews()
         legendChip(dsDayLegendRow, R.color.ds_legend_drive, "водіння")
@@ -2184,13 +2208,19 @@ class DriverStateActivity : AppCompatActivity() {
         dsDayStatsRow.addView(totalsCell(Regulation.hm(d.workMinutes), "Робота", R.color.ds_orange))
         dsDayStatsRow.addView(statsDivider())
         dsDayStatsRow.addView(totalsCell(Regulation.hm(d.restMinutes), "Відпочинок", R.color.ds_blue))
+        // dsUiFix99: пробіг дня окремою клітинкою
+        if (d.distanceKm > 0) {
+            dsDayStatsRow.addView(statsDivider())
+            dsDayStatsRow.addView(totalsCell("${d.distanceKm} км", "Пробіг", R.color.ds_text))
+        }
 
         dsDayIssues.removeAllViews()
         for ((col, txt) in info.issues) {
             addRow(dsDayIssues, txt, col, false, 13f)
         }
         if (info.issues.isEmpty()) {
-            addRow(dsDayIssues, "Порушень нормативів не знайдено", R.color.ds_green, false, 13f)
+            // dsUiFix92: ✓ на чистому дні — єдиний стиль з ВИСНОВКОМ
+            addRow(dsDayIssues, "✓ Порушень нормативів не знайдено", R.color.ds_green, false, 13f)
         }
 
         lastSegs = daySegments(d.timeline)
@@ -3889,6 +3919,10 @@ class DriverStateActivity : AppCompatActivity() {
             t.append("✗ даних немає\n")
             t.append("Варіанти: «Імпорт .ddd з файлу» без тахографа, або «Зчитати картку» на головному екрані (карта в слоті, авто нерухоме, автентифікація).")
         }
+        // dsUiFix100: остання вигрузка діагностики і у статусі задач
+        uiPrefs().getString("last_upload", null)?.let {
+            t.append("\nВигрузка діагностики: ").append(it)
+        }
         t.append("\nЗбірка: ").append(com.mistral.tacho.BuildConfig.BUILD_TIME)
         tasksStatusText.text = t.toString()
     }
@@ -3941,6 +3975,12 @@ class DriverStateActivity : AppCompatActivity() {
                     )
                 )
             }
+        // dsUiFix93: підсумок за показані дні
+        val shown = dailies.sortedByDescending { it.year * 10000 + it.month * 100 + it.day }.take(7)
+        val dSum = shown.sumOf { it.drivingMinutes }
+        val rSum = shown.sumOf { it.restMinutes }
+        sb.append("Разом за ").append(shown.size).append(" дн.: водіння ").append(hm(dSum))
+        sb.append(" • відпочинок ").append(hm(rSum)).append("\n")
         return sb.toString().trimEnd()
     }
 
