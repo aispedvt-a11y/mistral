@@ -852,6 +852,8 @@ class DriverStateActivity : AppCompatActivity() {
         // dsUiFix70: коли була остання вигрузка
         val lastUp = uiPrefs().getString("last_upload", null)
         if (lastUp != null) v.append("\nОстання вигрузка: $lastUp")
+        // dsUiFix130: збірка, яку бачить користувач
+        v.append("\nЗбірка: ").append(com.mistral.tacho.BuildConfig.BUILD_TIME)
     }
 
     private fun promptGithubToken() {
@@ -1604,7 +1606,8 @@ class DriverStateActivity : AppCompatActivity() {
             tens.map { Pair(it.endDayKey, Triple("\u23F1 ${weeklyDate(it.endDayKey)} · десятка їзда ${Regulation.hm(it.drivingMinutes)}", R.color.ds_orange, it.endDayKey)) }
         if (links.isNotEmpty()) {
             // dsUiFix69: ясний заголовок над днями-посиланнями
-            addHeader(weeklyList, "ДНІ-ПОСИЛАННЯ — натисни, щоб відкрити день")
+            // dsUiFix123: кількість днів-посилань
+            addHeader(weeklyList, "ДНІ-ПОСИЛАННЯ — натисни, щоб відкрити день • останні 7")
             val linksCard = borderedCard()
             links.forEachIndexed { idx, (_, meta) ->
                 val (text, colRes, dayKey) = meta
@@ -1692,7 +1695,8 @@ class DriverStateActivity : AppCompatActivity() {
         titleRow.gravity = android.view.Gravity.CENTER_VERTICAL
         val title = TextView(this)
         title.text = "${weeklyDate(w.key)} · " +
-            (if (full) "Повний " else "Скорочений ") + Regulation.hm(w.restLikeMinutes)
+            // dsUiFix126: ✓ повний / ⚠ скорочений
+            (if (full) "✓ Повний " else "⚠ Скорочений ") + Regulation.hm(w.restLikeMinutes)
         title.setTextColor(colorOf(col))
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1720,7 +1724,8 @@ class DriverStateActivity : AppCompatActivity() {
             val repaid = entries.any { it.key > w.key && it.finished && it.restLikeMinutes >= 540 + debt }
             val dl = weeklyDeadlineKey(w.key)
             addRow(card, "Борг ${Regulation.hm(debt)} — додати до відпочинку ≥9:00 • до ~${weeklyDate(dl)} • " +
-                if (repaid) "ймовірно віддано" else "не віддано", R.color.ds_amber, false, 12f)
+                // dsUiFix125: ✓ віддано / ✖ не віддано
+                if (repaid) "✓ ймовірно віддано" else "✖ не віддано", R.color.ds_amber, false, 12f)
         }
         card.setOnClickListener { openAnalysisDay(w.key) }
         return card
@@ -1996,7 +2001,9 @@ class DriverStateActivity : AppCompatActivity() {
             b.typeface = if (filterMode == i) android.graphics.Typeface.DEFAULT_BOLD
             else android.graphics.Typeface.DEFAULT
             val n = filterCounts[i]
-            b.text = if (n > 0) "${labels[i]} $n" else labels[i]
+            // dsUiFix122: коли фільтр активний, чіп «Усі» читається як «скинути»
+            val base = if (i == 0 && filterMode != 0) "⌫ Усі" else labels[i]
+            b.text = if (n > 0) "$base $n" else base
         }
     }
 
@@ -2125,6 +2132,8 @@ class DriverStateActivity : AppCompatActivity() {
             }
             dsMonthSummary.addView(chip)
         }
+        // dsUiFix129: скільки днів у місяці показано
+        headLabel("ДНІ: ${monthInfos.size}", R.color.ds_text_dim)
         if (viol.isNotEmpty()) {
             headLabel("✖ Порушень: ${viol.size}", R.color.ds_red)
             for (d in viol) chipFor(d, "✖ ")
@@ -2137,7 +2146,8 @@ class DriverStateActivity : AppCompatActivity() {
             headLabel("✓ Порушень у місяці немає", R.color.ds_green)
         } else if (clean > 0) {
             // dsUiFix56: зелений хвіст — скільки чистих днів у місяці
-            headLabel("✓ Чистих днів: $clean", R.color.ds_green)
+            // dsUiFix121: чистих днів із загальної кількості
+            headLabel("✓ Чистих днів: $clean з ${monthInfos.size}", R.color.ds_green)
         }
         applyUiScale(dsMonthSummary)
     }
@@ -3565,6 +3575,8 @@ class DriverStateActivity : AppCompatActivity() {
 
         // --- Чесний блок джерел ---
         sourcesText.text = buildString {
+            // dsUiFix127: заголовок блоку джерел
+            append("ДЖЕРЕЛА ДАНИХ:\n")
             append(sourceLine("F902 швидкість", speedKmh != null))
             append(sourceLine("F923 безперервне водіння", live.continuousMinutes != null))
             append(sourceLine("F925 поточна перерва", live.breakMinutes != null))
@@ -3628,7 +3640,8 @@ class DriverStateActivity : AppCompatActivity() {
             renderDecisionPanel()
             return
         }
-        dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes)
+        // dsUiFix128: ліміт 9:00 одразу видно
+        dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes) + " • ліміт 9:00"
         val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
         // dsUiFix73: головна цифра дня кольором — зелена з запасом, амбер близько ліміту, червона вичерпана
         dailyDriving.setTextColor(
@@ -3985,6 +3998,9 @@ class DriverStateActivity : AppCompatActivity() {
             }
             start = m
         }
+        // dsUiFix124: підсумок дня в кінці розкладу
+        if (lines > 0) sb.append("Водіння: ").append(hm(day.drivingMinutes))
+            .append(" • Відпочинок: ").append(hm(day.restMinutes)).append("\n")
         return if (lines == 0) "Розклад: немає сегментів активності" else sb.toString().trimEnd()
     }
 
