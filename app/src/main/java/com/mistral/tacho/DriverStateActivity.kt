@@ -1,3 +1,5 @@
+// dsUiFix144: ФІНАЛЬНИЙ ПАКЕТ ПРОЄКТУ 144/144 — версія 1.1 (versionCode 144).
+// dsUiFix141-144: останній пакет; актуальний маркер CI — dsUiFix141 (ІСНУЄ в app/src/main).
 package com.mistral.tacho
 
 import android.Manifest
@@ -852,8 +854,8 @@ class DriverStateActivity : AppCompatActivity() {
         // dsUiFix70: коли була остання вигрузка
         val lastUp = uiPrefs().getString("last_upload", null)
         if (lastUp != null) v.append("\nОстання вигрузка: $lastUp")
-        // dsUiFix130: збірка, яку бачить користувач (TextView.append повертає void — без ланцюжка)
-        v.append("\nЗбірка: ${com.mistral.tacho.BuildConfig.BUILD_TIME}")
+        // dsUiFix141: версія застосунку + час збірки
+        v.append("\nВерсія: ${com.mistral.tacho.BuildConfig.VERSION_NAME} (${com.mistral.tacho.BuildConfig.BUILD_TIME})")
     }
 
     private fun promptGithubToken() {
@@ -2072,7 +2074,8 @@ class DriverStateActivity : AppCompatActivity() {
         val lastMonth = infos.last().key / 100
         val mTail = when {
             monthInfos.isEmpty() -> " — немає даних"
-            viewMonth == todayKey() / 100 -> " (триває)"
+            // dsUiFix143: пісочний годинник у поточному місяці
+            viewMonth == todayKey() / 100 -> " (триває ⏳)"
             viewMonth != lastMonth -> " • ⇑ тап → свіжий"
             else -> ""
         }
@@ -4049,7 +4052,11 @@ class DriverStateActivity : AppCompatActivity() {
         val dSum = shown.sumOf { it.drivingMinutes }
         val rSum = shown.sumOf { it.restMinutes }
         sb.append("Разом за ").append(shown.size).append(" дн.: водіння ").append(hm(dSum))
-        sb.append(" • відпочинок ").append(hm(rSum)).append("\n")
+        sb.append(" • відпочинок ").append(hm(rSum))
+        // dsUiFix142: сумарний пробіг показаних днів
+        val kmSum = shown.sumOf { it.distanceKm }
+        if (kmSum > 0) sb.append(" • пробіг ").append(String.format("%,d", kmSum).replace(',', ' ')).append(" км")
+        sb.append("\n")
         return sb.toString().trimEnd()
     }
 
