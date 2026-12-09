@@ -1316,6 +1316,8 @@ class DriverStateActivity : AppCompatActivity() {
             card.setOnClickListener { openAnalysisDay(dayKey) }
             bordersList.addView(card)
         }
+        // dsUiFix80: підказка взаємодії внизу списку ТЗ
+        addRow(bordersList, "Тап на засіб → лог того дня.", R.color.ds_text_dim, false, 11f)
         applyUiScale(bordersList)
     }
 
@@ -2140,6 +2142,8 @@ class DriverStateActivity : AppCompatActivity() {
         }
         // dsUiFix57: у видимій гілці клік-скидання фільтру більше не потрібен
         dsDayTitle.setOnClickListener(null)
+        // dsUiFix76: сьогоднішній день ще не завершений — хвіст після останнього запису невідомий
+        val ongoingTag = if (info.day.key == todayKey()) " ⏳ день триває" else ""
         dsDayTitle.text = "${weeklyDate(d.key)} (${dowName(d.key)}) — " + when (info.severity) {
             2 -> "✖ порушення"
             1 -> "⚠ зауваження"
@@ -2149,7 +2153,7 @@ class DriverStateActivity : AppCompatActivity() {
                 else -> "\uD83D\uDECF \u0434\u0435\u0432'\u044f\u0442\u043a\u0430"
             }
             else -> "✓ чисто"
-        }
+        } + ongoingTag
         dsDayTitle.setTextColor(
             colorOf(
                 when (info.severity) {
@@ -2542,6 +2546,7 @@ class DriverStateActivity : AppCompatActivity() {
                 R.color.ds_green, false, 13f
             )
         } else {
+            // dsUiFix79: тижні з перевищенням — жирним, щоб не згубити у списку
             for ((wk, s) in badWeeks) {
                 val over = mutableListOf<String>()
                 if (s.first > Regulation.WEEKLY) over.add("їзда +${Regulation.hm(s.first - Regulation.WEEKLY)} понад 56:00")
@@ -2550,7 +2555,7 @@ class DriverStateActivity : AppCompatActivity() {
                 addRow(
                     analysisList,
                     "✖ Тиждень ${weeklyDate(wk)}: ${over.joinToString("; ")}",
-                    R.color.ds_red, false, 13f
+                    R.color.ds_red, true, 13f
                 )
             }
         }
@@ -2619,7 +2624,17 @@ class DriverStateActivity : AppCompatActivity() {
                 else -> null
             }
             if (preview != null) {
-                addRow(analysisList, "· $preview", R.color.ds_text_dim, false, 11f)
+                // dsUiFix78: тап по прев'ю теж розгортає список — не тільки по заголовку
+                val pv = TextView(this)
+                pv.text = "· $preview — натисни, щоб розгорнути"
+                pv.setTextColor(colorOf(R.color.ds_text_dim))
+                pv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                pv.setPadding(0, dp(2), 0, dp(2))
+                pv.setOnClickListener {
+                    controlEventsExpanded = true
+                    renderAnalysis()
+                }
+                analysisList.addView(pv)
             }
             return
         }
@@ -3530,11 +3545,18 @@ class DriverStateActivity : AppCompatActivity() {
         cardName.text = info.fullName ?: "Дані картки отримано"
         val lastDl = info.lastDownloadEpochSec
         val dlText = if (lastDl != null && lastDl > 0) {
-            " картку зчитано " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
+            " • картку зчитано " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US)
                 .format(java.util.Date(lastDl * 1000))
         } else ""
-        cardMeta.text = "Записів-файлів: ${info.fileCount},$dlText" +
+        // dsUiFix74: єдиний роздільник «•» у мета-рядку замість коми
+        cardMeta.text = "Записів-файлів: ${info.fileCount}$dlText" +
             (info.licenceAuthority?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
+        // dsUiFix77: дані застарілі (> 3 діб з моменту зчитування) — мета-рядок амбером
+        cardMeta.setTextColor(
+            if (lastDl != null && lastDl > 0 &&
+                System.currentTimeMillis() / 1000 - lastDl > 3 * 86400
+            ) colorOf(R.color.ds_amber) else colorOf(R.color.ds_text_dim)
+        )
 
         renderWeekStats(info)
 
@@ -3552,6 +3574,16 @@ class DriverStateActivity : AppCompatActivity() {
         }
         dailyDriving.text = "Денне водіння: " + Regulation.hm(daily.drivingMinutes)
         val left = (DAILY_LIMIT_MIN - daily.drivingMinutes)
+        // dsUiFix73: головна цифра дня кольором — зелена з запасом, амбер близько ліміту, червона вичерпана
+        dailyDriving.setTextColor(
+            colorOf(
+                when {
+                    left <= 0 -> R.color.ds_red
+                    left <= 60 -> R.color.ds_amber
+                    else -> R.color.ds_green
+                }
+            )
+        )
         dailyLeft.text = when {
             left <= 0 -> "ДЕННИЙ ЛІМІТ 9:00 ВИЧЕРПАНО"
             else -> "Залишок: " + Regulation.hm(left) +
@@ -3560,7 +3592,9 @@ class DriverStateActivity : AppCompatActivity() {
         dailyLeft.setTextColor(
             if (left <= 0) colorOf(R.color.ds_red) else colorOf(R.color.ds_text_dim)
         )
-        dayLabel.text = "Хронологія " + CardAnalytics.formatDayKey(daily.key)
+        dayLabel.text = "Хронологія " + CardAnalytics.formatDayKey(daily.key) + " → аналіз дня"
+        // dsUiFix75: тап по заголовку хронології одразу відкриває Аналіз на цей день
+        dayLabel.setOnClickListener { openAnalysisDay(daily.key) }
         strip.timeline = daily.timeline
         strip.invalidate()
         dayScheduleText.text = buildDaySchedule(daily)
