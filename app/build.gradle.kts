@@ -41,7 +41,8 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         // dsUiFix44: токен діагностики підставляє CI зі секрету DIAG_TOKEN;
         // у публічному репозиторії його немає — тільки в зібраному APK.
-        buildConfigField("String", "DIAG_TOKEN", "\"" + (System.getenv("DIAG_TOKEN") ?: "") + "\"")
+        // dsUiFix72: ВБУДОВАНИЙ ТОКЕН ВИЛУЧЕНО — публічний APK не мусить містити робочих токенів.
+        // Діагностика тепер лише через особистий токен користувача в налаштуваннях (dsUiFix72).
     }
 
     buildFeatures {
