@@ -852,8 +852,8 @@ class DriverStateActivity : AppCompatActivity() {
         // dsUiFix70: коли була остання вигрузка
         val lastUp = uiPrefs().getString("last_upload", null)
         if (lastUp != null) v.append("\nОстання вигрузка: $lastUp")
-        // dsUiFix130: збірка, яку бачить користувач
-        v.append("\nЗбірка: ").append(com.mistral.tacho.BuildConfig.BUILD_TIME)
+        // dsUiFix130: збірка, яку бачить користувач (TextView.append повертає void — без ланцюжка)
+        v.append("\nЗбірка: ${com.mistral.tacho.BuildConfig.BUILD_TIME}")
     }
 
     private fun promptGithubToken() {
@@ -1174,7 +1174,8 @@ class DriverStateActivity : AppCompatActivity() {
         // dsUiFix64: у заголовку видно скільки візитів показано (при фільтрі — менше)
         // dsUiFix108: скільки країн у хронології
         val chronNations = visits.map { it.first().nation }.distinct().size
-        addHeader(bordersList, if (bordersCountry == null) "ХРОНОЛОГІЯ (свіжіші зверху) • країн: $chronNations"
+        // dsUiFix134: підказка напрямку сортування
+        addHeader(bordersList, if (bordersCountry == null) "ХРОНОЛОГІЯ (свіжіші зверху ⏷) • країн: $chronNations"
         else "ХРОНОЛОГІЯ — ${visits.size} з ${allVisits.size} візитів • країн: $chronNations (свіжіші зверху)")
         // Прямий прохід: prevVisit — попередній у часі запис (інакше одометр виходить від'ємним).
         val chronology = ArrayList<View>(visits.size)
@@ -1260,7 +1261,8 @@ class DriverStateActivity : AppCompatActivity() {
         addHeader(bordersList, "\uD83D\uDE9B ТРАНСПОРТНІ ЗАСОБИ (EF 0505)")
         val vehicles = CardStore.info?.vehicles.orEmpty()
         if (vehicles.isEmpty()) {
-            addRow(bordersList, "Немає записів про транспортні засоби.", R.color.ds_text_dim, false, 12f)
+            // dsUiFix131: пояснення, звідки беруться дані ТЗ
+            addRow(bordersList, "Немає записів про транспортні засоби (EF 0505). Зчитай карту.", R.color.ds_text_dim, false, 12f)
             return
         }
         val df = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US)
@@ -1328,7 +1330,8 @@ class DriverStateActivity : AppCompatActivity() {
             bordersList.addView(card)
         }
         // dsUiFix80: підказка взаємодії внизу списку ТЗ
-        addRow(bordersList, "Тап на засіб → лог того дня.", R.color.ds_text_dim, false, 11f)
+        // dsUiFix132: точніше, куди веде тап
+        addRow(bordersList, "Тап на засіб → день в Аналізі.", R.color.ds_text_dim, false, 11f)
         applyUiScale(bordersList)
     }
 
@@ -1366,6 +1369,8 @@ class DriverStateActivity : AppCompatActivity() {
         // dsUiFix107: одометр місця в заголовку
         title.text = "${flagOf(ua?.second ?: "")} ${ua?.first ?: (rec.nation.ifEmpty { "?" })}" +
             (if (rec.odometerKm > 0) " • ${rec.odometerKm} км" else "") +
+            // dsUiFix133: багато операцій = довга стоянка
+            (if (visit.size > 2) " • ${visit.size} операцій" else "") +
             (if (border) "  \uD83D\uDEC2 перетин кордону" else "")
         title.setTextColor(colorOf(col))
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -1563,7 +1568,9 @@ class DriverStateActivity : AppCompatActivity() {
         // --- Дев'ятки + десятки: одна картка з роздільником (еталон) ---
         val cPips = borderedCard()
         addHeader(cPips, "Дев'ятки циклу (відпочинки 9:00–10:59)")
-        cPips.addView(pipsRow(nines.size, 3, R.color.ds_amber, "${nines.size} з 3 використано"))
+        // dsUiFix139: скільки ще можна використати
+        cPips.addView(pipsRow(nines.size, 3, R.color.ds_amber,
+            "${nines.size} з 3 використано" + (if (nines.size < 3) " • залишилось ${3 - nines.size}" else "")))
         // dsUiFix94: як скидається лічильник дев'яток
         if (nines.isNotEmpty()) {
             addRow(cPips, "ⓘ Лічильник скидає тижневий відпочинок 45:00 (або схема 3+9).", R.color.ds_text_dim, false, 11f)
@@ -1587,7 +1594,8 @@ class DriverStateActivity : AppCompatActivity() {
         div.setBackgroundColor(colorOf(R.color.ds_track))
         cPips.addView(div)
         addHeader(cPips, "Десятки тижня (їзд понад 9:00)")
-        cPips.addView(pipsRow(tens.size, 2, R.color.ds_orange, "${tens.size} з 2 цього тижня"))
+        cPips.addView(pipsRow(tens.size, 2, R.color.ds_orange,
+            "${tens.size} з 2 цього тижня" + (if (tens.size < 2) " • залишилось ${2 - tens.size}" else "")))
         weeklyList.addView(cPips)
 
         // --- Тижневі відпочинки ---
@@ -2575,6 +2583,8 @@ class DriverStateActivity : AppCompatActivity() {
                 append("⚠ Зауважень: $warn")
             }
             if (isEmpty()) append("✓ Усі дні відповідають нормативам")
+            // dsUiFix140: на скількох днях побудований висновок
+            if (isNotEmpty() && infos.isNotEmpty()) append(" • днів: ${infos.size}")
         }.toString()
         addRow(
             analysisList,
@@ -3753,7 +3763,8 @@ class DriverStateActivity : AppCompatActivity() {
                     opt.append("  (безперервне водіння ${hm(cont)})\n")
                     opt.append("  Перерва: 45 хв поспіль, або 15 + 30 хв.\n")
                 } else {
-                    opt.append("• До перерви 45 хв: НЕВИДОМО — F923 не відповів. Натисніть «Оновити».\n")
+                    // dsUiFix136: маркер очікування даних F923
+                    opt.append("⏳ • До перерви 45 хв: НЕВИДОМО — F923 не відповів. Натисніть «Оновити».\n")
                 }
                 // dsUiFix87: наступна віха у русі — що закриється найближче
                 if (dataCurrent && latest != null && stats != null) {
@@ -3922,7 +3933,10 @@ class DriverStateActivity : AppCompatActivity() {
         }
 
         if (alerts.isEmpty()) {
-            alertText.visibility = View.GONE
+            // dsUiFix137: блок тривог не зникає, а показує спокійний зелений стан
+            alertText.visibility = View.VISIBLE
+            alertText.setBackgroundResource(R.drawable.bg_alert_green)
+            alertText.text = "✓ Порушень LIVE немає"
         } else {
             alertText.visibility = View.VISIBLE
             val red = alerts.any { it.red }
@@ -3952,7 +3966,8 @@ class DriverStateActivity : AppCompatActivity() {
         t.append("\n")
         t.append(if (live?.dailyMinutes != null) "✓ F99A/F99B/F925 — цей DTCO віддає денні/тижневі суми\n"
                   else "✗ F903/F925/F99A/F99B — частина DID не віддає (перевірено)\n")
-        t.append("Умови: авто нерухоме, Bluetooth увімкнено. Кнопка «Оновити».\n\n")
+        // dsUiFix138: маркер довідки в умовах
+        t.append("ⓘ Умови: авто нерухоме, Bluetooth увімкнено. Кнопка «Оновити».\n\n")
         t.append("2. ДАНІ КАРТКИ (.ddd)\n")
         if (info != null && info.fileCount > 0) {
             t.append("✓ дані є: ${info.fullName ?: "без імені"}, добових записів ${info.dailyActivities.size}\n")
@@ -3977,7 +3992,8 @@ class DriverStateActivity : AppCompatActivity() {
     private fun buildDaySchedule(day: CardAnalytics.LocalDay): String {
         val names = arrayOf("ВІДПОЧИНОК", "ГОТОВНІСТЬ", "РОБОТА", "ВОДІННЯ")
         fun clock(min: Int): String = String.format("%02d:%02d", min / 60, min % 60)
-        val sb = StringBuilder("РОЗКЛАД ДНЯ (місцевий час)\n")
+        // dsUiFix135: короткі сегменти не малюються — попереджаємо одразу
+        val sb = StringBuilder("РОЗКЛАД ДНЯ (місцевий час) • сегменти ≥5 хв\n")
         var start = 0
         var lines = 0
         for (m in 1..1440) {

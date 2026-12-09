@@ -16,6 +16,7 @@
     <color name="ds_stroke">#D5DCE4</color>
     <color name="ds_alert_red_bg">#FCEAEA</color>
     <color name="ds_alert_amber_bg">#FBF0DC</color>
+    <color name="ds_alert_green_bg">#E2F5EC</color> <!-- dsUiFix137 -->
     <color name="ds_hero_green_bg">#140A8F5B</color>
     <color name="ds_hero_red_bg">#14D92D20</color>
     <color name="ds_hero_amber_bg">#14B45309</color>
